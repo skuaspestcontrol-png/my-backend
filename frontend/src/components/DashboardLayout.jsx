@@ -1,3 +1,4 @@
+import usePortalOverlay from '../hooks/usePortalOverlay';
 import { formatPortalTime } from '../utils/portalDateTime';
 import PortalBreadcrumbs from './ui/PortalBreadcrumbs';
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
@@ -41,8 +42,6 @@ import { applyPortalTheme, loadPortalTheme, savePortalTheme } from '../utils/the
 const ServiceCalendar = lazy(() => import('./ServiceCalendar'));
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const NOTIFICATION_READ_STORAGE_KEY = 'skuas_read_notification_ids';
-const DASHBOARD_NOTIFICATION_CACHE_KEY = 'dashboard_notifications_cache_v1';
 
 const scheduleIdleTask = (callback, timeout = 2000) => {
   if (typeof window === 'undefined') return () => {};
@@ -128,53 +127,6 @@ const buildLeadNotifications = (rows = [], jobs = []) => {
   return [...newLeads, ...serviceSchedules, ...followups];
 };
 
-const readDashboardNotificationCache = () => {
-  try {
-    const raw = sessionStorage.getItem(DASHBOARD_NOTIFICATION_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      leadNotifications: Array.isArray(parsed.leadNotifications) ? parsed.leadNotifications : [],
-      serviceSchedules: Array.isArray(parsed.serviceSchedules) ? parsed.serviceSchedules : []
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeDashboardNotificationCache = (leadNotifications = [], serviceSchedules = []) => {
-  try {
-    sessionStorage.setItem(
-      DASHBOARD_NOTIFICATION_CACHE_KEY,
-      JSON.stringify({
-        leadNotifications: Array.isArray(leadNotifications) ? leadNotifications : [],
-        serviceSchedules: Array.isArray(serviceSchedules) ? serviceSchedules : [],
-        updatedAt: Date.now()
-      })
-    );
-  } catch (_error) {
-    // Ignore sessionStorage issues.
-  }
-};
-
-const loadReadNotificationIds = () => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(NOTIFICATION_READ_STORAGE_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch (_error) {
-    return [];
-  }
-};
-
-const saveReadNotificationIds = (ids) => {
-  try {
-    localStorage.setItem(NOTIFICATION_READ_STORAGE_KEY, JSON.stringify(Array.from(new Set(ids.map(String)))));
-  } catch (_error) {
-    // Ignore localStorage issues.
-  }
-};
-
 const SidebarSection = ({ title, children, collapsed = false }) => (
   <div style={{ marginTop: collapsed ? '10px' : '14px' }}>
     {!collapsed ? (
@@ -199,7 +151,6 @@ const SidebarSection = ({ title, children, collapsed = false }) => (
 export default function DashboardLayout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [cachedNotificationData] = useState(() => readDashboardNotificationCache());
   const [settings, setSettings] = useState(() => loadBrandingSettings() || {});
   const [leadsMenuOpen, setLeadsMenuOpen] = useState(false);
   const [salesMenuOpen, setSalesMenuOpen] = useState(false);
@@ -215,9 +166,9 @@ export default function DashboardLayout({ children }) {
   const [sidebarHovering, setSidebarHovering] = useState(false);
   const [sidebarFocusWithin, setSidebarFocusWithin] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [leadNotifications, setLeadNotifications] = useState(() => cachedNotificationData?.leadNotifications || []);
-  const [serviceSchedules, setServiceSchedules] = useState(() => cachedNotificationData?.serviceSchedules || []);
-  const [readNotificationIds, setReadNotificationIds] = useState(() => loadReadNotificationIds());
+  const [leadNotifications, setLeadNotifications] = useState([]);
+  const [serviceSchedules, setServiceSchedules] = useState([]);
+  const [readNotificationIds, setReadNotificationIds] = useState([]);
   const [serviceCalendarOpen, setServiceCalendarOpen] = useState(false);
   const [themeMode, setThemeMode] = useState(() => loadPortalTheme());
   const notificationLoadRef = useRef(null);
@@ -321,17 +272,25 @@ export default function DashboardLayout({ children }) {
 
       const request = (async () => {
         try {
-          const [leadRes, jobsRes] = await Promise.all([
-            axios.get(`${API_BASE_URL}/api/leads`),
-            axios.get(`${API_BASE_URL}/api/jobs`).catch(() => ({ data: [] }))
+          const [leadRes, jobsRes] = await Promise.allSettled([
+            axios.get(`${API_BASE_URL}/api/leads`).catch((error) => {
+              if (active && error.response?.status === 403) setLeadNotifications((rows) => rows.filter((row) => row.kind === 'service-schedule'));
+              throw error;
+            }),
+            axios.get(`${API_BASE_URL}/api/jobs`).catch((error) => {
+              if (active && error.response?.status === 403) {
+                setServiceSchedules([]);
+                setLeadNotifications((rows) => rows.filter((row) => row.kind !== 'service-schedule'));
+              }
+              throw error;
+            })
           ]);
           if (!active) return;
-          const jobRows = Array.isArray(jobsRes.data) ? jobsRes.data : [];
+          const jobRows = jobsRes.status === 'fulfilled' && Array.isArray(jobsRes.value.data) ? jobsRes.value.data : [];
           const nextServiceSchedules = getTodayServiceScheduleNotifications(jobRows);
-          const nextLeadNotifications = buildLeadNotifications(leadRes.data, jobRows);
+          const nextLeadNotifications = buildLeadNotifications(leadRes.status === 'fulfilled' ? leadRes.value.data : [], jobRows);
           setServiceSchedules(nextServiceSchedules);
           setLeadNotifications(nextLeadNotifications);
-          writeDashboardNotificationCache(nextLeadNotifications, nextServiceSchedules);
         } catch (error) {
           if (!silent) {
             console.error('Could not load notifications', error);
@@ -349,7 +308,7 @@ export default function DashboardLayout({ children }) {
     };
 
     const cancelInitialFetch = scheduleIdleTask(() => {
-      fetchLeadNotifications({ silent: Boolean(cachedNotificationData) });
+      fetchLeadNotifications({});
     }, 2200);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return;
@@ -360,7 +319,7 @@ export default function DashboardLayout({ children }) {
       cancelInitialFetch();
       window.clearInterval(interval);
     };
-  }, [cachedNotificationData]);
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (event) => {
@@ -412,24 +371,9 @@ export default function DashboardLayout({ children }) {
     }
   }, [isDrawerMode]);
 
-  useEffect(() => {
-    if (!isDrawerMode || !sidebarOpen) return undefined;
-    const sidebar = sidebarRef.current;
-    const controls = () => [...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(node => node.getClientRects().length);
-    const frame = requestAnimationFrame(() => controls()[0]?.focus());
-    const onKey = event => {
-      if (event.key === 'Escape') {
-        event.preventDefault(); setSidebarOpen(false); drawerTriggerRef.current?.focus();
-      } else if (event.key === 'Tab') {
-        const items = controls(), first = items[0], last = items[items.length - 1];
-        if (!first) return;
-        if (!sidebar.contains(document.activeElement) || (!event.shiftKey && document.activeElement === last)) { event.preventDefault(); first.focus(); }
-        else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('keydown', onKey); };
-  }, [isDrawerMode, sidebarOpen]);
+  const drawerOpen = isDrawerMode && sidebarOpen;
+  const closeDrawer = () => setSidebarOpen(false);
+  usePortalOverlay(drawerOpen, sidebarRef, closeDrawer, drawerTriggerRef);
 
   const isActive = (path) => location.pathname === path;
   const isPrefixActive = (prefix) => location.pathname.startsWith(prefix);
@@ -533,14 +477,12 @@ export default function DashboardLayout({ children }) {
     setReadNotificationIds((prev) => {
       const key = String(id);
       const next = prev.includes(key) ? prev.filter((entry) => entry !== key) : [...prev, key];
-      saveReadNotificationIds(next);
       return next;
     });
   };
   const markAllNotificationsRead = () => {
     const next = leadNotifications.map((item) => item.id);
     setReadNotificationIds(next);
-    saveReadNotificationIds(next);
   };
   const companyInitials = companyName
     .split(' ')
@@ -555,13 +497,19 @@ export default function DashboardLayout({ children }) {
       <button
         type="button"
         aria-label="Close sidebar"
+        aria-hidden="true"
+        tabIndex={-1}
         className={`sidebar-overlay${isDrawerMode && sidebarOpen ? ' show' : ''}`}
-        onClick={() => setSidebarOpen(false)}
+        onClick={closeDrawer}
       />
 
       <aside
         id="portal-sidebar"
         ref={sidebarRef}
+        role={isDrawerMode ? "dialog" : undefined}
+        aria-modal={drawerOpen || undefined}
+        aria-label={isDrawerMode ? "Navigation menu" : undefined}
+        tabIndex={isDrawerMode ? -1 : undefined}
         aria-hidden={isDrawerMode && !sidebarOpen ? true : undefined}
         inert={isDrawerMode && !sidebarOpen ? '' : undefined}
         className={`sidebar${isDrawerMode && sidebarOpen ? ' open' : ''}`}
@@ -663,9 +611,10 @@ export default function DashboardLayout({ children }) {
               </div>
             )}
           </Link>
+          {drawerOpen ? <button type="button" className="portal-drawer-close" onClick={closeDrawer} aria-label="Close navigation menu">×</button> : null}
         </div>
 
-        <nav aria-label="Main navigation" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 0 24px' }}>
+        <nav className={isDrawerMode ? "portal-mobile-nav" : undefined} aria-label="Main navigation" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 0 24px' }}>
           <Link
             to="/dashboard"
             className={isActive('/dashboard') ? 'sidebar-nav-item active' : 'sidebar-nav-item'}
@@ -805,6 +754,7 @@ export default function DashboardLayout({ children }) {
 
       <div
         className="main-wrapper"
+        inert={drawerOpen ? "" : undefined}
         style={{
           width: isDrawerMode ? '100%' : `calc(100% - ${sidebarWidth})`
         }}

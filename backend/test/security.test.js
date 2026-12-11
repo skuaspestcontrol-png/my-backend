@@ -386,7 +386,9 @@ test('HMAC rejects expired, missing expiry, malformed and tampered sessions', ()
   assert.equal(auth.verifyToken(auth.createPortalSession({ user: admin, secret }), 'wrong'), null);
   assert.doesNotThrow(() => auth.parseCookies('bad=%E0%A4%A'));
 });
-test('session versions revoke previously issued tokens durably', () => {
+test('session versions revoke previously issued tokens and accept a same-millisecond replacement', (t) => {
+  const revokeTime = Date.UTC(2026, 11, 8, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: revokeTime });
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skuas-sessions-'));
   try {
     const store = createSessionRevocationStore({ filePath: path.join(root, 'state.json') });
@@ -397,7 +399,15 @@ test('session versions revoke previously issued tokens durably', () => {
     assert.equal(auth.readPortalUserFromRequest({ headers: { authorization: `Bearer ${token}` } }, { secret, isRevoked: payload => store.isTokenRevoked(payload) }), null);
     const nextUser = { ...user, sessionVersion: store.getVersion(user) };
     const nextToken = auth.createPortalSession({ user: nextUser, secret });
-    assert.equal(auth.readPortalUserFromRequest({ headers: { authorization: `Bearer ${nextToken}` } }, { secret, isRevoked: payload => store.isTokenRevoked(payload) }).id, 't1');
+    const reopened = createSessionRevocationStore({ filePath: path.join(root, 'state.json') });
+    assert.equal(auth.verifyToken(nextToken, secret).iat, revokeTime);
+    const readToken = (value) => auth.readPortalUserFromRequest({ headers: { authorization: `Bearer ${value}` } }, {
+      secret, isRevoked: payload => reopened.isTokenRevoked(payload)
+    });
+    assert.equal(readToken(token), null);
+    assert.equal(readToken(nextToken).id, 't1');
+    const priorTimestamp = auth.signToken({ ...auth.verifyToken(nextToken, secret), iat: revokeTime - 1 }, secret);
+    assert.equal(readToken(priorTimestamp), null);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test('passwords hash with scrypt and preserve legacy verification', async () => {

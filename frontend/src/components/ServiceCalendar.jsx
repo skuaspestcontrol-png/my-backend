@@ -1,8 +1,10 @@
+import { PageHeaderTitle } from './ui/PageHeader';
 import { formatPortalTime, formatPortalDate } from '../utils/portalDateTime';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import axios from 'axios';
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, FileText, Layers, RefreshCw, UserRound } from 'lucide-react';
 import useAutoRefresh from '../hooks/useAutoRefresh';
+import { getCalendarAccess, subscribeCalendarAccess } from '../utils/portalAuth';
 import './ServiceCalendar.css';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
@@ -78,36 +80,17 @@ const isCompletedStatus = (value) => {
   return status === 'completed' || status === 'done' || status === 'closed';
 };
 
-const SERVICE_CALENDAR_CACHE_KEY = 'service_calendar_cache_v1';
-
-const readServiceCalendarCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(SERVICE_CALENDAR_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeServiceCalendarCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readServiceCalendarCache() || {};
-    window.sessionStorage.setItem(SERVICE_CALENDAR_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is a best-effort performance hint.
-  }
-};
+const EMPTY_EVENTS = [];
 
 export default function ServiceCalendar() {
-  const [cachedCalendar] = useState(() => readServiceCalendarCache());
+  const selectedDayTitle = useId();
+  const access = useSyncExternalStore(subscribeCalendarAccess, getCalendarAccess);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth));
-  const [events, setEvents] = useState(() => Array.isArray(cachedCalendar?.events) ? cachedCalendar.events : []);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const authorizedResult = access && result?.access === access ? result : null;
+  const events = authorizedResult?.events ?? EMPTY_EVENTS;
+  const loading = authorizedResult?.loading ?? false;
+  const error = authorizedResult?.error ?? '';
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
     now.setDate(1);
@@ -117,39 +100,54 @@ export default function ServiceCalendar() {
   const [selectedDate, setSelectedDate] = useState(() => formatDateInput(new Date()));
   const loadRequestRef = useRef(null);
 
-  const loadSchedules = async (options = {}) => {
-    if (loadRequestRef.current) return loadRequestRef.current;
-    const request = (async () => {
+  const loadSchedules = useCallback((options = {}) => {
+    if (!access || access !== getCalendarAccess()) return;
+    if (loadRequestRef.current?.access === access) return loadRequestRef.current.promise;
+
+    const controller = new AbortController();
+    const request = { access, controller, promise: null };
+    const isCurrent = () => (
+      loadRequestRef.current === request &&
+      access === getCalendarAccess() &&
+      !controller.signal.aborted
+    );
+    const unsubscribe = subscribeCalendarAccess(() => {
+      if (access !== getCalendarAccess()) controller.abort();
+    });
+
+    loadRequestRef.current = request;
+    // Keep the grid and date selection while access is being revalidated.
+    setResult({ access, loading: !options.silent });
+    request.promise = (async () => {
       try {
-        if (!options.silent) setLoading(true);
-        setError('');
-        const response = await axios.get(`${API_BASE_URL}/api/service-schedules`);
-        const nextEvents = Array.isArray(response.data) ? response.data : [];
-        setEvents(nextEvents);
-        mergeServiceCalendarCache({ events: nextEvents });
-      } catch (loadError) {
-        console.error('Failed to load service schedules', loadError);
-        if (!options.silent && !cachedCalendar) {
-          setError('Could not load service schedules right now.');
-          setEvents([]);
+        const response = await axios.get(`${API_BASE_URL}/api/service-schedules`, {
+          signal: controller.signal,
+          adapter: 'fetch',
+          fetchOptions: { cache: 'no-store' }
+        });
+        if (isCurrent()) {
+          setResult({ access, events: Array.isArray(response.data) ? response.data : EMPTY_EVENTS });
         }
+      } catch {
+        if (isCurrent()) setResult({ access, error: 'Could not load service schedules right now.' });
       } finally {
-        if (!options.silent) setLoading(false);
+        unsubscribe();
+        if (loadRequestRef.current === request) loadRequestRef.current = null;
       }
     })();
-    loadRequestRef.current = request;
-    try {
-      return await request;
-    } finally {
-      if (loadRequestRef.current === request) loadRequestRef.current = null;
-    }
-  };
+    return request.promise;
+  }, [access]);
 
   useEffect(() => {
-    loadSchedules({ silent: Boolean(cachedCalendar) });
-  }, [cachedCalendar]);
+    setResult(null);
+    loadSchedules();
+    return () => {
+      loadRequestRef.current?.controller.abort();
+      loadRequestRef.current = null;
+    };
+  }, [loadSchedules]);
 
-  useAutoRefresh(() => loadSchedules({ silent: true }));
+  useAutoRefresh(() => loadSchedules({ silent: true }), { enabled: Boolean(access) });
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -327,15 +325,11 @@ export default function ServiceCalendar() {
     <section className="service-calendar-page service-calendar-modern" style={shell.page}>
       <div className="service-calendar-card" style={shell.card}>
         <div className="service-calendar-head" style={shell.head}>
-          <div className="service-calendar-title" style={shell.titleWrap}>
-            <span className="service-calendar-title-icon"><CalendarDays size={28} /></span>
-            <div>
-              <h1 style={shell.title}>Service Calendar</h1>
-              <p style={shell.subtitle}>
-                Calendar view of scheduled services synced from invoice service plans.
-              </p>
-            </div>
-          </div>
+          <PageHeaderTitle
+            title="Service Calendar"
+            subtitle="Calendar view of scheduled services synced from invoice service plans."
+            icon={CalendarDays}
+          />
           <div className="service-calendar-controls" style={shell.controls}>
             <div className="service-calendar-month-controls">
             <button
@@ -348,7 +342,7 @@ export default function ServiceCalendar() {
                   return next;
                 })
               }
-              title="Previous month"
+              title="Previous month" aria-label="Previous month"
             >
               <ChevronLeft size={16} />
             </button>
@@ -363,7 +357,7 @@ export default function ServiceCalendar() {
                   return next;
                 })
               }
-              title="Next month"
+              title="Next month" aria-label="Next month"
             >
               <ChevronRight size={16} />
             </button>
@@ -402,7 +396,7 @@ export default function ServiceCalendar() {
             ))}
           </div>
 
-          <div className="service-calendar-grid" style={shell.grid}>
+          <div className="service-calendar-grid" role="group" aria-label="Calendar dates" style={shell.grid}>
             {monthCells.map((cell) => {
               const isSelected = selectedDate === cell.dateKey;
               return (
@@ -431,8 +425,8 @@ export default function ServiceCalendar() {
           </div>
 
           </div>
-          <div className="service-calendar-selected-card" style={shell.selectedCard}>
-            <div className="service-calendar-selected-head" style={shell.selectedHead}>Services on {displayDate(selectedDate)}</div>
+          <section className="service-calendar-selected-card" aria-labelledby={selectedDayTitle} style={shell.selectedCard}>
+            <h2 className="service-calendar-selected-head" id={selectedDayTitle} style={shell.selectedHead}>Services on {displayDate(selectedDate)}</h2>
             <div className="service-calendar-selected-body" style={shell.selectedBody}>
               <div className="service-calendar-date-banner">
                 <span className="service-calendar-title-icon"><CalendarDays size={26} /></span>
@@ -476,7 +470,7 @@ export default function ServiceCalendar() {
                 </div>
               )}
             </div>
-          </div>
+          </section>
           </div>
         </div>
       </div>

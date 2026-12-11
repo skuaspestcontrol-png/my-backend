@@ -1,8 +1,13 @@
+import usePortalOverlay from '../hooks/usePortalOverlay';
+import { salesStatusTone } from '../utils/salesStatusTone';
+import { portalHandoff } from '../utils/portalHandoff';
+import { getPortalSession } from '../utils/portalAuth';
 import { formatPortalDate } from '../utils/portalDateTime';
 import '../styles/glassContent.css';
 import * as GlassIcons from 'lucide-react';
-import { SummaryCardGrid } from './ui/PortalPrimitives';
+import { FormField, SectionHeader, SummaryCardGrid, TableViewport, TablePagination } from './ui/PortalPrimitives';
 import DashboardStatCard from './ui/DashboardStatCard';
+import IconButton from './ui/IconButton';
 import { CRMFormModal, CRMFormStep, CRMFormReview } from './ui/CRMFormWizard';
 import { Target, ClipboardCheck } from 'lucide-react';
 import '../styles/crmFourWizards.css';
@@ -114,7 +119,6 @@ const LEAD_STATUSES = ['Cold', 'Warm', 'Hot', 'Booked', 'Decline'];
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const ALL_FILTER_VALUE = '__all__';
 const LEAD_PAGE_SIZE = 20;
-const LEADS_DASHBOARD_CACHE_KEY = 'leads_dashboard_cache_v1';
 const LEADS_SORT_STORAGE_KEY = 'leads_sort_state_v1';
 const MONTH_FILTER_OPTIONS = [
   { value: '1', label: 'January' },
@@ -161,28 +165,6 @@ const defaultOverviewFilters = {
   leadSource: ALL_FILTER_VALUE,
   status: ALL_FILTER_VALUE,
   assignedTo: ALL_FILTER_VALUE
-};
-
-const readLeadsDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(LEADS_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeLeadsDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readLeadsDashboardCache() || {};
-    window.sessionStorage.setItem(LEADS_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is an optimization only.
-  }
 };
 
 const emptyForm = {
@@ -425,7 +407,6 @@ const s = {
     boxSizing: 'border-box'
   },
   rowActionWrap: { position: 'relative', display: 'inline-flex', justifyContent: 'center', width: '100%' },
-  rowActionButton: { border: '1px solid rgba(17,17,17,0.16)', background: 'var(--surface-card)', color: 'var(--text-primary)', borderRadius: '10px', minWidth: '86px', minHeight: '32px', padding: '0 8px 0 12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 700, lineHeight: 1, transition: 'background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease' },
   rowActionIconBox: { width: '16px', height: '16px', borderRadius: '5px', border: '1px solid var(--border-soft)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface-secondary)', flexShrink: 0 },
   rowActionMenu: { position: 'fixed', width: '170px', background: 'var(--surface-card-elevated)', border: '1px solid var(--border-soft)', borderRadius: '8px', boxShadow: '0 16px 34px rgba(2,6,23,0.34)', zIndex: 1200, overflow: 'hidden' },
   rowActionMenuBtn: { width: '100%', textAlign: 'left', border: 'none', background: 'var(--surface-card-elevated)', color: 'var(--text-primary)', cursor: 'pointer', padding: '6px 10px', fontSize: '11px', fontWeight: 600, lineHeight: 1.1, minHeight: '30px', display: 'flex', alignItems: 'center', justifyContent: 'flex-start' },
@@ -498,16 +479,6 @@ const toCanonicalLeadStatus = (value) => {
 const getLeadStatus = (lead) => toCanonicalLeadStatus(lead.status || lead.leadStatus || 'Cold');
 const normalizeLeadStatus = (value) => String(value || '').trim().toLowerCase();
 const isLeadConverted = (lead) => normalizeLeadStatus(getLeadStatus(lead)) === 'booked';
-const getLeadStatusBadgeStyle = (statusValue) => {
-  const normalized = normalizeLeadStatus(statusValue);
-  if (normalized === 'booked' || normalized === 'converted') {
-    return { background: '#14532d', color: '#ffffff', borderColor: '#14532d' };
-  }
-  if (normalized === 'decline' || normalized === 'cancalled' || normalized === 'cancelled' || normalized === 'not interested' || normalized === 'not intersted') {
-    return { background: '#b91c1c', color: '#ffffff', borderColor: '#b91c1c' };
-  }
-  return { background: '#ffffff', color: '#334155', borderColor: '#d1d5db' };
-};
 const getLeadAssignedTo = (lead) => {
   const raw = String(lead.assignedTo || '').trim();
   return raw || 'Unassigned';
@@ -647,11 +618,10 @@ const mapLeadToCustomerPrefill = (lead) => {
 export default function LeadCapture() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [cachedDashboard] = useState(() => readLeadsDashboardCache());
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [leads, setLeads] = useState(() => Array.isArray(cachedDashboard?.leads) ? cachedDashboard.leads : []);
-  const [customers, setCustomers] = useState(() => Array.isArray(cachedDashboard?.customers) ? cachedDashboard.customers : []);
-  const [employees, setEmployees] = useState(() => Array.isArray(cachedDashboard?.employees) ? cachedDashboard.employees : []);
+  const [leads, setLeads] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [leadSourceOptions, setLeadSourceOptions] = useState(() => [...DEFAULT_LEAD_SOURCES]);
   const [show, setShow] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -670,6 +640,10 @@ export default function LeadCapture() {
   const [statusEditorLeadId, setStatusEditorLeadId] = useState('');
   const [statusDraftValue, setStatusDraftValue] = useState('');
   const [statusSavingLeadId, setStatusSavingLeadId] = useState('');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const leadDrawer = useRef(null);
+  const leadActionTrigger = useRef(null);
+  const followupDialog = useRef(null);
   const [viewLeadId, setViewLeadId] = useState('');
   const [logFollowupLeadId, setLogFollowupLeadId] = useState('');
   const [followupForm, setFollowupForm] = useState({
@@ -1055,12 +1029,6 @@ export default function LeadCapture() {
       console.error('Lead sources fetch failed', leadSourceRes.reason);
     }
 
-    mergeLeadsDashboardCache({
-      leads: nextLeads,
-      employees: nextEmployees,
-      customers: nextCustomers,
-      visibleColumns
-    });
   };
 
   const fetchLeadsAndEmployees = loadDashboardData;
@@ -1086,23 +1054,19 @@ export default function LeadCapture() {
       console.error('Customers fetch failed in lead module:', customerRes.reason);
     }
 
-    mergeLeadsDashboardCache({
-      employees: nextEmployees,
-      customers: nextCustomers
-    });
   };
 
   useEffect(() => {
     const load = async () => {
       try {
-        await loadDashboardData({ silent: Boolean(cachedDashboard) });
+        await loadDashboardData({});
       } catch (error) {
         console.error('Data fetch failed', error);
       }
     };
 
     load();
-  }, [cachedDashboard]);
+  }, []);
 
   useAutoRefresh(async () => {
     await loadDashboardData({ silent: true });
@@ -1117,7 +1081,6 @@ export default function LeadCapture() {
   }, [visibleColumns]);
 
   useEffect(() => {
-    mergeLeadsDashboardCache({ visibleColumns });
   }, [visibleColumns]);
 
   useEffect(() => {
@@ -1179,6 +1142,9 @@ export default function LeadCapture() {
     });
     setIsSavingFollowup(false);
   };
+
+  usePortalOverlay(Boolean(viewedLead), leadDrawer, closeViewLeadPanel, leadActionTrigger);
+  usePortalOverlay(Boolean(followupLead), followupDialog, closeLogFollowupModal, leadActionTrigger);
 
   const saveLogFollowup = async () => {
     const leadId = String(logFollowupLeadId || '').trim();
@@ -1275,6 +1241,7 @@ export default function LeadCapture() {
   };
 
   const openRowActionMenu = (event, leadId) => {
+    leadActionTrigger.current = event.currentTarget;
     if (rowActionLeadId === leadId) {
       closeRowActionMenu();
       return;
@@ -1441,7 +1408,7 @@ export default function LeadCapture() {
   };
 
   const openQuotationForLead = (lead) => {
-    navigate('/quotations/new', { state: { lead: mapLeadForWorkflow(lead) } });
+    navigate('/quotations/new', { state: portalHandoff({ lead: mapLeadForWorkflow(lead) }) });
   };
 
   const openLeadWhatsappComposer = (lead) => {
@@ -1509,6 +1476,7 @@ export default function LeadCapture() {
   };
 
   const convertToContract = async (lead) => {
+    const session = getPortalSession();
     if (lead?._id) {
       try {
         await axios.put(`${API_BASE_URL}/api/leads/${lead._id}`, {
@@ -1521,12 +1489,13 @@ export default function LeadCapture() {
       }
     }
 
+    if (!session || session !== getPortalSession()) return;
     navigate('/sales/customers', {
-      state: {
+      state: portalHandoff({
         openNewCustomer: true,
         prefillCustomerFromLead: mapLeadToCustomerPrefill(lead),
         sourceLeadId: lead?._id || ''
-      }
+      }, session)
     });
   };
 
@@ -2403,9 +2372,6 @@ export default function LeadCapture() {
   const actionColumnStyle = isMobile
     ? { width: '92px', minWidth: '92px', maxWidth: '92px' }
     : { width: '84px', minWidth: '84px', maxWidth: '84px' };
-  const rowActionButtonStyle = isMobile
-    ? { ...s.rowActionButton, width: '34px', minWidth: '34px', minHeight: '34px', padding: 0, borderRadius: '8px', justifyContent: 'center' }
-    : { ...s.rowActionButton, width: '34px', minWidth: '34px', minHeight: '34px', padding: 0, borderRadius: '8px', justifyContent: 'center' };
   const rowActionIconBoxStyle = isMobile
     ? { ...s.rowActionIconBox, width: '14px', height: '14px', borderRadius: '4px' }
     : s.rowActionIconBox;
@@ -2422,7 +2388,7 @@ export default function LeadCapture() {
     : { ...s.cell, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 
   return (
-    <div className="lead-capture-page glass-content glass-sales-content" style={pageStyle}>
+    <div className="lead-capture-page sales-customer-page glass-content glass-sales-content" style={pageStyle}>
       <div className="glass-sales-stack" style={s.analyticsWrap}>
         <div className="portal-page-toolbar glass-header" style={analyticsHeaderStyle}>
           <div className="portal-page-title-slot" style={s.analyticsTitleWrap}>
@@ -2439,11 +2405,11 @@ export default function LeadCapture() {
           <DashboardStatCard variant="glass" title="Unassigned Leads" value={leadOverviewSummary.unassignedLeads} icon={<GlassIcons.Users size={22} />} tone="var(--ui-link)" hint="Needs sales owner allocation" />
         </SummaryCardGrid>
 
-        {!isMobile ? (
-          <div className="glass-surface glass-filter-panel" style={s.filtersPanel}>
-            <div className="glass-filter-grid" style={filtersGridStyle}>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Year</label>
+        {isMobile ? <button type="button" className="sales-filter-toggle" aria-expanded={filtersExpanded}
+          aria-controls="lead-overview-filters" onClick={() => setFiltersExpanded(value => !value)}>Lead filters</button> : null}
+        <div id="lead-overview-filters" hidden={isMobile && !filtersExpanded} className="glass-surface glass-filter-panel" style={s.filtersPanel}>
+          <div className="glass-filter-grid sales-data-filters" style={filtersGridStyle}>
+              <FormField label="Year" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.year}
                   style={s.filterSelect}
@@ -2454,9 +2420,8 @@ export default function LeadCapture() {
                     <option key={year} value={year}>{year}</option>
                   ))}
                 </select>
-              </div>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Month</label>
+              </FormField>
+              <FormField label="Month" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.month}
                   style={s.filterSelect}
@@ -2467,9 +2432,8 @@ export default function LeadCapture() {
                     <option key={month.value} value={month.value}>{month.label}</option>
                   ))}
                 </select>
-              </div>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Pest Issue</label>
+              </FormField>
+              <FormField label="Pest Issue" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.pestIssue}
                   style={s.filterSelect}
@@ -2480,9 +2444,8 @@ export default function LeadCapture() {
                     <option key={issue} value={issue}>{pestIssueLabel(issue)}</option>
                   ))}
                 </select>
-              </div>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Lead Source</label>
+              </FormField>
+              <FormField label="Lead Source" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.leadSource}
                   style={s.filterSelect}
@@ -2493,9 +2456,8 @@ export default function LeadCapture() {
                     <option key={source} value={source}>{source}</option>
                   ))}
                 </select>
-              </div>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Status</label>
+              </FormField>
+              <FormField label="Status" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.status}
                   style={s.filterSelect}
@@ -2506,9 +2468,8 @@ export default function LeadCapture() {
                     <option key={status} value={status}>{status}</option>
                   ))}
                 </select>
-              </div>
-              <div style={s.filterField}>
-                <label style={s.filterLabel}>Assigned To</label>
+              </FormField>
+              <FormField label="Assigned To" labelStyle={s.filterLabel} style={s.filterField}>
                 <select
                   value={overviewDraftFilters.assignedTo}
                   style={s.filterSelect}
@@ -2519,7 +2480,7 @@ export default function LeadCapture() {
                     <option key={assignedTo} value={assignedTo}>{assignedTo}</option>
                   ))}
                 </select>
-              </div>
+              </FormField>
               <div style={filterActionFieldStyle}>
                 <label style={{ ...s.filterLabel, visibility: 'hidden', margin: 0, height: 0 }}>Actions</label>
                 <div style={filterActionsStyle}>
@@ -2527,15 +2488,14 @@ export default function LeadCapture() {
                   <button type="button" style={s.clearButton} onClick={clearOverviewFilters} title="Clear filters">×</button>
                 </div>
               </div>
-            </div>
           </div>
-        ) : null}
+        </div>
       </div>
 
       <div className="glass-surface glass-register-panel" style={s.registerCard}>
         <div className="glass-register-head" style={registerHeadStyle}>
           <div style={s.registerTitleWrap}>
-            <h2 style={registerTitleStyle}>Leads</h2>
+            <SectionHeader style={registerTitleStyle}>Leads</SectionHeader>
           </div>
           <div style={registerActionsStyle}>
             <button type="button" className="glass-primary-action" style={buttonPrimaryStyle} onClick={openLeadModal}>
@@ -2616,7 +2576,7 @@ export default function LeadCapture() {
           onChange={importDataFromFile}
         />
 
-        <div style={tableWrapStyle} className="crm-table-shell crm-table-shell--clipped glass-register-scroll">
+        <TableViewport label="Lead records" style={tableWrapStyle} className="crm-table-shell crm-table-shell--clipped glass-register-scroll">
           <table style={tableStyleTiny} className="crm-compact-table crm-stack-mobile portal-data-table">
             <colgroup>
               <col style={s.checkboxWrap} />
@@ -2628,7 +2588,7 @@ export default function LeadCapture() {
             <thead>
               <tr>
                 <th style={{ ...s.headCell, ...s.checkboxWrap }}>
-                  <input type="checkbox" style={s.checkbox} checked={isAllSelected} onChange={toggleSelectAll} />
+                  <input type="checkbox" aria-label="Select all leads on this page" style={s.checkbox} checked={isAllSelected} onChange={toggleSelectAll} />
                 </th>
                 {visibleColumnDefs.map((column) => (
                   <th key={column.key} style={{ ...s.headCell, ...s.headCellResizable, ...getColumnStyle(column.key) }}>
@@ -2667,6 +2627,7 @@ export default function LeadCapture() {
                       <input
                         type="checkbox"
                         style={s.checkbox}
+                        aria-label={`Select lead ${lead.customerName || lead._id}`}
                         checked={selectedLeadIds.includes(lead._id)}
                         onChange={() => toggleSelectLead(lead._id)}
                       />
@@ -2674,7 +2635,7 @@ export default function LeadCapture() {
                     {visibleColumnDefs.map((column) => {
                       const value = getLeadColumnValue(lead, column.key);
                       if (column.key === 'status') {
-                        const statusTone = getLeadStatusBadgeStyle(value);
+                        const tone = salesStatusTone(value);
                         const convertedLead = isLeadConverted(lead);
                         return (
                           <td key={`${lead._id}-${column.key}`} style={{ ...leadStatusCellStyle, ...getColumnStyle(column.key) }} data-label={column.label}>
@@ -2702,7 +2663,7 @@ export default function LeadCapture() {
                               ) : (
                                 <button
                                   type="button"
-                                  style={{ ...statusBadgeButtonStyle, ...statusTone, cursor: convertedLead ? 'not-allowed' : 'pointer', opacity: convertedLead ? 0.9 : 1 }}
+                                  style={{ ...statusBadgeButtonStyle, background: `var(--status-${tone}-bg)`, color: `var(--status-${tone}-text)`, borderColor: `var(--status-${tone}-text)`, cursor: convertedLead ? 'not-allowed' : 'pointer', opacity: convertedLead ? 0.9 : 1 }}
                                   onClick={() => openStatusEditor(lead)}
                                   title={convertedLead ? 'Converted lead status is locked' : 'Click to change lead status'}
                                 >
@@ -2727,16 +2688,15 @@ export default function LeadCapture() {
                     })}
                     <td style={{ ...s.cell, ...s.actionCell, ...actionColumnStyle, textAlign: 'center' }} data-label="Action">
                       <div style={s.rowActionWrap} data-lead-row-action="true">
-                        <button
-                          type="button"
+                        <IconButton
+                          size="lg"
                           className="crm-action-chip"
-                          style={rowActionButtonStyle}
                           onClick={(event) => openRowActionMenu(event, lead._id)}
                           title="More actions"
-                          aria-label="More actions"
+                          label={`More actions for ${lead.customerName || "lead"}`}
                         >
                           <MoreHorizontal size={14} />
-                        </button>
+                        </IconButton>
                         {rowActionLeadId === lead._id && rowActionMenuPosition
                           ? createPortal(
                             <div
@@ -2829,7 +2789,7 @@ export default function LeadCapture() {
                                 type="button"
                                 className="crm-action-menu-item"
                                 data-danger="true"
-                                style={{ ...s.rowActionMenuBtn, color: '#dc2626' }}
+                                style={s.rowActionMenuBtn}
                                 onClick={() => {
                                   deleteLead(lead._id);
                                   closeRowActionMenu();
@@ -2848,8 +2808,8 @@ export default function LeadCapture() {
               )}
             </tbody>
           </table>
-        </div>
-        <div className="portal-table-pagination" style={leadFooterStyle}>
+        </TableViewport>
+        <TablePagination style={leadFooterStyle}>
           <div style={toolbarLeftStyle}>
             <span style={s.toolbarMeta}>{leadPaginationText}</span>
           </div>
@@ -2875,18 +2835,18 @@ export default function LeadCapture() {
               <ChevronRight size={16} />
             </button>
           </div>
-        </div>
+        </TablePagination>
       </div>
 
       {viewedLead ? (
         <>
           {createPortal(<div style={s.viewDrawerOverlay} onClick={closeViewLeadPanel} />, document.body)}
-          <aside className="glass-detail-drawer" style={s.viewDrawer} data-lead-view-drawer="true">
-            <div style={s.viewDrawerHead}>
-              <h3 style={s.viewDrawerTitle}>View Lead</h3>
-              <X size={20} style={{ cursor: 'pointer', color: '#64748b' }} onClick={closeViewLeadPanel} />
+          <aside ref={leadDrawer} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="sales-view-lead-title" className="glass-detail-drawer sales-customer-overlay sales-lead-drawer" style={s.viewDrawer} data-lead-view-drawer="true">
+            <div className="glass-dialog-header" style={s.viewDrawerHead}>
+              <h3 id="sales-view-lead-title" style={s.viewDrawerTitle}>View Lead</h3>
+              <CRMModalCloseButton onClick={closeViewLeadPanel} aria-label="Close lead details" />
             </div>
-            <div style={s.viewDrawerBody}>
+            <div className="sales-detail-body" style={s.viewDrawerBody}>
               <div className="glass-detail-section" style={s.viewCard}>
                 <p style={s.viewCardTitle}>Lead Summary</p>
                 <div style={viewGridStyle}>
@@ -2919,7 +2879,7 @@ export default function LeadCapture() {
               <div className="glass-detail-section" style={s.viewCard}>
                 <p style={s.viewCardTitle}>Location</p>
                 <div style={viewGridStyle}>
-                  <div style={{ ...s.viewItem, gridColumn: 'span 2' }}>
+                  <div className="sales-detail-span" style={{ ...s.viewItem, gridColumn: 'span 2' }}>
                     <span style={s.viewItemLabel}>Address</span>
                     <span style={s.viewItemValue}>{viewedLead.address || '-'}</span>
                   </div>
@@ -2952,7 +2912,7 @@ export default function LeadCapture() {
                     <span style={s.viewItemLabel}>Property Type</span>
                     <span style={s.viewItemValue}>{viewedLead.propertyType || viewedLead.customerSegment || '-'}</span>
                   </div>
-                  <div style={{ ...s.viewItem, gridColumn: 'span 2' }}>
+                  <div className="sales-detail-span" style={{ ...s.viewItem, gridColumn: 'span 2' }}>
                     <span style={s.viewItemLabel}>Remarks</span>
                     <span style={s.viewItemValue}>{viewedLead.remarks || viewedLead.notes || '-'}</span>
                   </div>
@@ -2965,9 +2925,9 @@ export default function LeadCapture() {
 
       {followupLead ? (
         createPortal(<div style={s.followupOverlay}>
-          <div role="dialog" aria-modal="true" className="crm-modal-surface glass-dialog" style={s.followupModal}>
+          <div ref={followupDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="sales-followup-title" className="crm-modal-surface glass-dialog sales-customer-overlay" style={s.followupModal}>
             <div className="crm-modal-surface-header glass-dialog-header" style={s.followupHead}>
-              <h3 style={s.followupTitle}><PhoneCall size={22} /> Log Follow-up</h3>
+              <h3 id="sales-followup-title" style={s.followupTitle}><PhoneCall size={22} /> Log Follow-up</h3>
               <CRMModalCloseButton style={{ cursor: 'pointer', color: '#ffffff', flexShrink: 0 }} onClick={closeLogFollowupModal} />
             </div>
             <div className="crm-modal-surface-body glass-dialog-body" style={s.followupBody}>
@@ -2976,27 +2936,27 @@ export default function LeadCapture() {
               </div>
               <div style={followupGridStyle}>
                 <div style={s.followupField}>
-                  <label style={s.lb}>Follow-up Type</label>
-                  <select value={followupForm.type} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, type: event.target.value }))}>
+                  <label htmlFor="lead-followup-type" style={s.lb}>Follow-up Type</label>
+                  <select id="lead-followup-type" value={followupForm.type} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, type: event.target.value }))}>
                     {FOLLOWUP_TYPES.map((entry) => (
                       <option key={entry} value={entry}>{entry}</option>
                     ))}
                   </select>
                 </div>
                 <div style={s.followupField}>
-                  <label style={s.lb}>Outcome</label>
-                  <select value={followupForm.outcome} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, outcome: event.target.value }))}>
+                  <label htmlFor="lead-followup-outcome" style={s.lb}>Outcome</label>
+                  <select id="lead-followup-outcome" value={followupForm.outcome} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, outcome: event.target.value }))}>
                     {FOLLOWUP_OUTCOMES.map((entry) => (
                       <option key={entry} value={entry}>{entry}</option>
                     ))}
                   </select>
                 </div>
                 <div style={s.followupField}>
-                  <label style={s.lb}>Next Follow-up Date</label>
+                  <label htmlFor="lead-followup-nextFollowupDate" style={s.lb}>Next Follow-up Date</label>
                   <div style={{ position: 'relative', minWidth: 0 }}>
                     <input
                       type="date"
-                      value={followupForm.nextFollowupDate}
+                      id="lead-followup-nextFollowupDate" value={followupForm.nextFollowupDate}
                       style={{ ...s.in, ...s.followupInput, paddingRight: '38px' }}
                       onChange={(event) => setFollowupForm((prev) => ({ ...prev, nextFollowupDate: event.target.value }))}
                     />
@@ -3004,8 +2964,8 @@ export default function LeadCapture() {
                   </div>
                 </div>
                 <div style={s.followupField}>
-                  <label style={s.lb}>Followed Up By</label>
-                  <select value={followupForm.followedUpBy} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, followedUpBy: event.target.value }))}>
+                  <label htmlFor="lead-followup-followedUpBy" style={s.lb}>Followed Up By</label>
+                  <select id="lead-followup-followedUpBy" value={followupForm.followedUpBy} style={{ ...s.in, ...s.followupInput }} onChange={(event) => setFollowupForm((prev) => ({ ...prev, followedUpBy: event.target.value }))}>
                     <option value="">-- Select --</option>
                     {salesEmployees.map((employee) => (
                       <option key={employee._id} value={formatEmployeeName(employee)}>
@@ -3015,9 +2975,9 @@ export default function LeadCapture() {
                   </select>
                 </div>
                 <div style={followupNoteStyle}>
-                  <label style={s.lb}>Notes</label>
+                  <label htmlFor="lead-followup-notes" style={s.lb}>Notes</label>
                   <textarea
-                    value={followupForm.notes}
+                    id="lead-followup-notes" value={followupForm.notes}
                     style={{ ...s.ta, ...s.followupTextarea }}
                     placeholder="Key discussion points..."
                     onChange={(event) => setFollowupForm((prev) => ({ ...prev, notes: event.target.value }))}
@@ -3037,7 +2997,7 @@ export default function LeadCapture() {
 
       {show && (
         createPortal(<div style={leadOverlayStyle}>
-          <CRMFormModal className="crm-four-wizard lead-form-wizard glass-dialog" style={leadModalStyle}
+          <CRMFormModal className="crm-four-wizard lead-form-wizard glass-dialog sales-customer-overlay" style={leadModalStyle}
  title={editingLeadId ? 'Edit Lead Form' : 'Lead Entry Form'} subtitle="Manage enquiries, services and follow-up information." icon={Target}
  onClose={resetForm} onSubmit={save} validateStep={validateWizardStep} dirtyKey={JSON.stringify(form)} trackSubmission inlineErrors associateLabels
  cancelAction={<button type="button" onClick={resetForm} style={{ marginRight: '10px', minHeight: '40px', padding: '0 16px', border: '1px solid rgba(17,17,17,0.1)', borderRadius: '12px', cursor: 'pointer', background: 'rgba(255,255,255,0.9)', fontSize: '14px', fontWeight: 700 }}>

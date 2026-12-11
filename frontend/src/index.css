@@ -2720,7 +2720,7 @@ html[data-theme="dark"] .crm-kpi-icon {
 .login-page .login-form-options { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; margin-top: -7px; }
 .login-page .login-form .login-remember { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; margin: 0; font-size: 12px; font-weight: 500; cursor: pointer; }
 .login-page .login-remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--login-primary); color-scheme: light; }
-.login-page .login-link-button { width: auto; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--login-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.login-page .login-link-button { width: auto; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--login-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .login-page .login-link-button:hover { text-decoration: underline; }
 .login-page .login-submit-button { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 50px; padding: 12px 16px; border: 1px solid var(--login-primary); border-color: var(--login-primary) !important; border-radius: 8px; background: linear-gradient(135deg, var(--login-accent), #6d5be3); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 10px #1e163d14; }
 .login-page .login-submit-button:hover { background: linear-gradient(135deg, var(--skuas-header), var(--login-accent)); }

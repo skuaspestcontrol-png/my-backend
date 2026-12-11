@@ -1,0 +1,155 @@
+/* Opt in from Sales and Customer routes. The portal shell stays on its existing theme. */
+.sales-customer-page {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  gap: var(--portal-space-4);
+}
+
+.sales-customer-page :is(.glass-register-panel, .glass-table-panel, .glass-detail-section, .crm-filter-card, .crm-chart-card, .glass-editor-panel),
+.sales-customer-overlay :is(.glass-detail-section, .customer-premises-card) {
+  min-inline-size: 0;
+  border-color: var(--ui-border);
+  border-radius: var(--portal-panel-radius);
+}
+
+.sales-customer-page :is(.glass-register-head, .glass-page-actions, .glass-header-actions, .glass-filter-grid, .sales-filters-grid) > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sales-customer-page :is(.glass-register-head, .glass-page-actions, .glass-header-actions, .portal-table-pagination),
+.sales-customer-overlay :is(.glass-detail-tabs, .glass-dialog-footer) {
+  flex-wrap: wrap;
+  gap: var(--portal-space-2);
+}
+
+.sales-customer-page :is(.glass-record-label, .crm-cell-wrap, .portal-status-badge),
+.sales-customer-overlay :is(.glass-detail-section, .glass-dialog-header, .customer-premises-card) {
+  overflow-wrap: anywhere;
+}
+
+.sales-customer-page :is(.glass-summary-value, .glass-metric-value, .sales-money-cell),
+.sales-customer-overlay .sales-money-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-customer-page .sales-money-cell,
+.sales-customer-overlay .sales-money-cell {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sales-customer-page .sales-table-scroll,
+.sales-customer-overlay .sales-table-scroll {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overscroll-behavior-inline: contain;
+  touch-action: auto;
+}
+
+.sales-customer-page .glass-table-frame { min-inline-size: 0; }
+.sales-customer-page .sales-data-filters { min-inline-size: 0; }
+.sales-filter-toggle {
+  display: flex;
+  min-height: var(--portal-touch-target);
+  align-items: center;
+  font-weight: var(--portal-weight-label);
+  color: var(--ui-link);
+  cursor: pointer;
+}
+.sales-customer-overlay :is(.glass-dialog-body, .sales-detail-body) {
+  min-block-size: 0;
+  overscroll-behavior: contain;
+}
+.sales-customer-overlay.sales-lead-drawer {
+  max-block-size: 100dvh;
+  background: var(--ui-card) !important;
+  padding-block-start: env(safe-area-inset-top, 0px);
+  padding-block-end: env(safe-area-inset-bottom, 0px);
+  padding-inline-end: env(safe-area-inset-right, 0px);
+}
+.sales-customer-overlay .sales-detail-heading {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sales-customer-overlay :is(.crm-wizard-panel, .customer-premises-form) :is(input, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.sales-customer-page .glass-detail-table { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 767px) {
+  html[data-theme] body .portal-design-system .main-content .sales-customer-page
+    :is(.glass-register-head, .portal-page-toolbar, .crm-page-header, .glass-filter-panel, .crm-filter-card, .portal-table-pagination) button,
+  html[data-theme] body .sales-customer-overlay :is(.glass-dialog-header, .glass-dialog-footer, .crm-form-actions, .glass-detail-tabs) button {
+    min-height: var(--portal-touch-target) !important;
+    min-width: var(--portal-touch-target) !important;
+  }
+  html[data-theme] body .portal-design-system .main-content .sales-customer-page
+    :is(.glass-filter-panel, .crm-filter-card) :is(input, select):not([type="checkbox"]),
+  html[data-theme] body .sales-customer-overlay :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]) {
+    min-height: var(--portal-touch-target) !important;
+    font-size: var(--portal-type-control) !important;
+  }
+}
+@media (max-width: 560px) {
+  .sales-customer-page .sales-data-filters { grid-template-columns: minmax(0, 1fr) !important; }
+  .sales-customer-overlay .sales-detail-span { grid-column: 1 / -1 !important; }
+}
+
+.sales-customer-page .glass-filter-panel[hidden] { display: none !important; }
+.sales-customer-page .sales-filter-toggle {
+  justify-content: start;
+  padding: 0 var(--portal-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--portal-control-radius);
+  background: var(--ui-card);
+}
+
+.sales-customer-page button.sales-record-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-link);
+  font: inherit;
+  font-weight: var(--portal-weight-label);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  cursor: pointer;
+}
+@media (max-width: 767px) {
+  .sales-customer-page button.sales-record-link { min-height: var(--portal-touch-target); }
+}
+
+@container portal-main (min-width: 320px) and (max-width: 440px) {
+  .sales-customer-page:is(.lead-capture-page, .lead-followups-page, .quotation-dashboard-page, .payment-received-page)
+    .portal-summary-grid.glass-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .sales-customer-page :is(.glass-summary-value, .glass-summary-label) { overflow-wrap: anywhere; }
+}
+
+.customer-premises-panel :is(.customer-premises-card, .customer-premises-form) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  html[data-theme][data-branding] body .portal-design-system .main-content .sales-customer-page
+    :is(.glass-register-panel, .glass-table-panel) td button:not(.sales-record-link),
+  html[data-theme] body .customer-premises-panel :is(button, input, select, textarea):not([type="checkbox"], [type="radio"]) {
+    min-block-size: var(--portal-touch-target) !important;
+  }
+  .sales-customer-page .sales-record-link {
+    min-block-size: var(--portal-touch-target);
+  }
+}
+
+.invoice-dashboard-page .glass-section-label {
+  font-size: var(--portal-type-section, 14px);
+}

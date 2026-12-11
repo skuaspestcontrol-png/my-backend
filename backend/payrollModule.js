@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { redactProviderLinks } = require('./lib/privateDocuments');
 const { createDocumentShare } = require('./lib/documentShares');
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -26,7 +27,8 @@ const pad2 = (value) => String(value).padStart(2, '0');
 const toDateKey = (date) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 const normalizeText = (value) => String(value || '').trim();
 const normalizeRole = (value) => normalizeText(value).toLowerCase();
-const payrollSettingsFile = path.join(__dirname, 'data', 'settings.json');
+const { resolveRuntimeDataDir } = require('./lib/runtimeData');
+const payrollSettingsFile = path.join(resolveRuntimeDataDir(__dirname), 'settings.json');
 
 const readPayrollSettingsFallback = () => {
   try {
@@ -1358,22 +1360,18 @@ const buildSalarySlipPdfBuffer = ({ item, company, branding }) => new Promise(as
   doc.end();
 });
 
-const getPayrollSlipFileInfo = (item = {}) => {
+const ensureSalarySlipStored = async ({ item, company, branding, privateDocuments, withMysqlConnection: mysqlConn, persist = true, persistMetadata = persist }) => {
   const year = Number(item.year || new Date().getFullYear());
   const month = pad2(Number(item.month || 1));
   const employeeCode = normalizeText(item.employeeCode || item.employeeId || 'EMP').replace(/[^\w.-]+/g, '_');
-  const fileName = `${employeeCode}_${year}_${month}.pdf`;
-  const relativePath = `/uploads/payroll/salary-slips/${year}/${month}/${fileName}`;
-  const absolutePath = path.join(uploadsRootDir, 'payroll', 'salary-slips', String(year), String(month), fileName);
-  return { fileName, relativePath, absolutePath };
-};
-
-const ensureSalarySlipStored = async ({ item, company, branding, withMysqlConnection: mysqlConn }) => {
-  const { absolutePath, relativePath } = getPayrollSlipFileInfo(item);
-  fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
+  // Preserve the existing metadata value. Downloads use the authenticated payroll route.
+  const relativePath = `/uploads/payroll/salary-slips/${year}/${month}/${employeeCode}_${year}_${month}.pdf`;
   const buffer = await buildSalarySlipPdfBuffer({ item, company, branding });
-  fs.writeFileSync(absolutePath, buffer);
-  if (typeof mysqlConn === 'function') {
+  const recordKey = normalizeText(item._id || item.payrollKey);
+  if (!recordKey) throw new Error('Salary slip record identity is required');
+  if (!persist) return { buffer, relativePath };
+  privateDocuments.writeSalarySlip(JSON.stringify([recordKey, normalizeText(item.employeeId), year, month]), buffer);
+  if (persistMetadata && typeof mysqlConn === 'function') {
     await mysqlConn(async (conn) => {
       await conn.query(
         `INSERT INTO salary_slips (payroll_record_id, pdf_path, generated_at, payload)
@@ -1387,37 +1385,7 @@ const ensureSalarySlipStored = async ({ item, company, branding, withMysqlConnec
       );
     });
   }
-  return { absolutePath, relativePath };
-};
-
-const sanitizePdfFileName = (value = '', fallback = 'salary-slip.pdf') => {
-  const base = path.basename(normalizeText(value) || fallback).replace(/[^\w.-]+/g, '_');
-  const safe = base || fallback;
-  return /\.pdf$/i.test(safe) ? safe : `${safe}.pdf`;
-};
-
-const createWhatsAppSalarySlipAttachment = ({ absolutePath, fileName, origin, uploadRoot = uploadsRootDir }) => {
-  const safeFileName = sanitizePdfFileName(fileName);
-  const buffer = fs.readFileSync(absolutePath);
-  if (buffer.slice(0, 5).toString('latin1') !== '%PDF-') {
-    throw new Error('Salary slip PDF generation failed validation.');
-  }
-
-  const attachmentFileName = `whatsapp-salary-slip-${Date.now()}-${safeFileName}`;
-  const attachmentPath = path.resolve(uploadRoot, attachmentFileName);
-  const uploadsRoot = path.resolve(uploadRoot);
-  if (!attachmentPath.startsWith(`${uploadsRoot}${path.sep}`)) {
-    throw new Error('Invalid salary slip attachment path.');
-  }
-
-  fs.writeFileSync(attachmentPath, buffer);
-  return {
-    attachmentFileName,
-    attachmentPath,
-    attachmentUrl: `${String(origin || '').replace(/\/+$/, '')}/uploads/${attachmentFileName}`,
-    fileName: safeFileName,
-    size: buffer.length
-  };
+  return { buffer, relativePath };
 };
 
 const csvSafeValue = (value) => {
@@ -1441,12 +1409,14 @@ const toCsv = (rows) => {
 };
 
 function registerPayrollModule({
+  guardedStartup = false,
   app,
   readJsonFile,
   files,
   readSettings,
   loadEmailSettings,
   serverOrigin,
+  privateDocuments,
   withMysqlConnection
 }) {
   const {
@@ -1493,7 +1463,7 @@ function registerPayrollModule({
   const jsonColumn = (value) => JSON.stringify(value ?? null);
 
   const ensurePayrollTables = async (conn) => {
-    if (!canUseMysql) return;
+    if (guardedStartup || !canUseMysql) return;
     if (conn) {
       await conn.query(`
         CREATE TABLE IF NOT EXISTS ${PAYROLL_TABLES.settings} (
@@ -1742,7 +1712,7 @@ function registerPayrollModule({
 
         // Draft/Hold rows may keep legacy reconciliation behavior. Finalized/locked
         // rows must remain immutable when payroll history is viewed or loaded.
-        for (const item of normalizedPayrollItems) {
+        for (const item of guardedStartup ? [] : normalizedPayrollItems) {
           if (!isEditablePayrollRecord(item)) continue;
           const source = (Array.isArray(recordRows) ? recordRows : []).find((row) => (
             normalizeText(row.payroll_key) === normalizeText(item.payrollKey)
@@ -3144,8 +3114,7 @@ function registerPayrollModule({
       if (!canAccessItem(item, identity)) return res.status(403).json({ error: 'You can only view your own salary slip.' });
       const settings = await loadPayrollCompanySettings();
       const company = resolveCompanyDetails(settings);
-      const { absolutePath, relativePath } = await ensureSalarySlipStored({ item, company, branding: settings, withMysqlConnection });
-      const buffer = fs.readFileSync(absolutePath);
+      const { buffer, relativePath } = await ensureSalarySlipStored({ item, company, branding: settings, privateDocuments, withMysqlConnection, persist: !guardedStartup || req.method === 'GET', persistMetadata: !guardedStartup });
       const safeName = `${normalizeText(item.employeeCode || item.employeeId || 'EMP')}_${item.year}_${pad2(item.month)}.pdf`.replace(/[^\w.-]+/g, '_');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `${String(req.query.download || '') === '1' ? 'attachment' : 'inline'}; filename="${safeName}"`);
@@ -3177,7 +3146,7 @@ function registerPayrollModule({
       const appSettings = await loadPayrollCompanySettings();
       const emailSettings = await loadRuntimeEmailSettings();
       const company = resolveCompanyDetails(appSettings);
-      const { absolutePath } = await ensureSalarySlipStored({ item, company, branding: appSettings, withMysqlConnection });
+      const { buffer } = await ensureSalarySlipStored({ item, company, branding: appSettings, privateDocuments, withMysqlConnection });
       const fileName = `${normalizeText(item.employeeCode || item.employeeId || 'EMP')}_${item.year}_${pad2(item.month)}.pdf`.replace(/[^\w.-]+/g, '_');
       const subject = normalizeText(req.body?.subject || `Salary Slip ${pad2(item.month)}/${item.year} - ${item.employeeName}`);
       const message = normalizeText(req.body?.message || `Dear ${item.employeeName},\nPlease find attached your salary slip for ${pad2(item.month)}/${item.year}.\n\n${company.companyName}`);
@@ -3190,7 +3159,7 @@ function registerPayrollModule({
         attachments: [
           {
             filename: fileName,
-            path: absolutePath,
+            content: buffer,
             contentType: 'application/pdf'
           }
         ]
@@ -3212,6 +3181,8 @@ function registerPayrollModule({
   });
 
   app.post('/api/payroll/items/:id/share-whatsapp', async (req, res) => {
+    let attachmentUrl;
+    let shareLink;
     try {
       const perms = roleToPermissions(getRoleFromReq(req));
       const identity = getRequestIdentity(req, perms);
@@ -3228,27 +3199,25 @@ function registerPayrollModule({
       const settings = await loadPayrollCompanySettings();
       const waConfig = resolveWhatsappConfig(settings);
       const company = resolveCompanyDetails(settings);
-      const { absolutePath } = await ensureSalarySlipStored({ item, company, branding: settings, withMysqlConnection });
+      const { buffer } = await ensureSalarySlipStored({ item, company, branding: settings, privateDocuments, withMysqlConnection });
       const fileName = `${normalizeText(item.employeeCode || item.employeeId || 'EMP')}_${item.year}_${pad2(item.month)}.pdf`.replace(/[^\w.-]+/g, '_');
       const shareOrigin = serverOrigin || 'https://crm.skuaspestcontrol.com';
-      const shareLink = createDocumentShare(shareOrigin, `/api/payroll/items/${encodeURIComponent(item._id)}/slip/pdf`, String(item.employeeId));
+      shareLink = createDocumentShare(shareOrigin, `/api/payroll/items/${encodeURIComponent(item._id)}/slip/pdf`, String(item.employeeId));
       const caption = String(req.body?.message || `Salary slip for ${pad2(item.month)}/${item.year}\n${company.companyName}\n${shareLink}`).trim().slice(0, 1024);
       const useCustomProvider = ['custom', 'deropo'].includes(waConfig.providerType) && Boolean(waConfig.baseUrl);
       let sendDocJson;
       if (useCustomProvider) {
-        const attachment = createWhatsAppSalarySlipAttachment({
-          absolutePath,
-          fileName,
-          origin: shareOrigin
+        attachmentUrl = privateDocuments.createProviderUrl({
+          origin: shareOrigin, purpose: 'salary-slip', bytes: buffer
         });
         const sent = await sendWhatsAppMessage({
           settings,
           to: phone,
           message: caption,
-          attachmentUrl: attachment.attachmentUrl,
-          attachmentName: attachment.fileName
+          attachmentUrl,
+          attachmentName: fileName
         });
-        sendDocJson = sent.response;
+        sendDocJson = redactProviderLinks(sent.response, [attachmentUrl, shareLink]);
       } else {
         if (!waConfig.phoneNumberId || !waConfig.accessToken) {
           return res.status(400).json({ error: 'WhatsApp API settings are incomplete. Configure Phone Number ID and Access Token in Settings.' });
@@ -3257,7 +3226,7 @@ function registerPayrollModule({
         const mediaForm = new FormData();
         mediaForm.append('messaging_product', 'whatsapp');
         mediaForm.append('type', 'application/pdf');
-        mediaForm.append('file', new Blob([fs.readFileSync(absolutePath)], { type: 'application/pdf' }), fileName);
+        mediaForm.append('file', new Blob([buffer], { type: 'application/pdf' }), fileName);
 
         const uploadResponse = await fetch(`${graphBase}/${waConfig.phoneNumberId}/media`, {
           method: 'POST',
@@ -3268,7 +3237,7 @@ function registerPayrollModule({
         });
         if (!uploadResponse.ok) {
           const errorText = await uploadResponse.text();
-          console.error('WhatsApp payroll media upload failed:', errorText);
+          console.error('WhatsApp payroll media upload failed:', redactProviderLinks(errorText, [shareLink]));
           return res.status(502).json({ error: 'Could not upload salary slip to WhatsApp API' });
         }
         const uploadJson = await uploadResponse.json();
@@ -3294,10 +3263,10 @@ function registerPayrollModule({
         });
         if (!sendDocResponse.ok) {
           const errorText = await sendDocResponse.text();
-          console.error('WhatsApp payroll document send failed:', errorText);
+          console.error('WhatsApp payroll document send failed:', redactProviderLinks(errorText, [shareLink]));
           return res.status(502).json({ error: 'Could not send salary slip on WhatsApp' });
         }
-        sendDocJson = await sendDocResponse.json();
+        sendDocJson = redactProviderLinks(await sendDocResponse.json(), [shareLink]);
       }
 
       writeAudit({
@@ -3310,7 +3279,7 @@ function registerPayrollModule({
 
       res.json({ message: 'Salary slip sent on WhatsApp successfully', phone, whatsappResponse: sendDocJson });
     } catch (error) {
-      console.error('Failed to share salary slip on WhatsApp:', error.message);
+      console.error('Failed to share salary slip on WhatsApp:', redactProviderLinks(error.message, [attachmentUrl, shareLink]));
       res.status(500).json({ error: 'Could not send salary slip on WhatsApp' });
     }
   });
@@ -3602,6 +3571,6 @@ module.exports = {
     normalizePayrollRecord,
     isEditablePayrollRecord,
     buildAttendanceSummaryOptions,
-    createWhatsAppSalarySlipAttachment
+    buildSalarySlipPdfBuffer
   }
 };

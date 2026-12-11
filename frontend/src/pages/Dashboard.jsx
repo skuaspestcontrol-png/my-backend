@@ -31,7 +31,7 @@ const todayRows = [
 export default function DashboardPage() {
   return (
     <div className="crm-page crm-section">
-      <PageHeader title="Dashboard" subtitle="Business snapshot and operational highlights" />
+      <PageHeader title="Dashboard preview" subtitle="Example layout with sample figures" />
 
       <section className="crm-grid crm-grid-4">
         {stats.map(([title, value, icon]) => <DashboardStatCard key={title} title={title} value={value} icon={icon} />)}

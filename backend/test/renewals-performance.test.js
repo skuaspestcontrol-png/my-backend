@@ -43,7 +43,7 @@ test('parallel renewal reads complete with a single database connection and neve
     try { return await callback({ query: async () => [[{ renewalId: 'R1' }]] }); } finally { release(); }
   };
   const read = extract(server, 'loadRenewalRows', 'markMatchingRenewalCompleteForInvoice', {
-    cleanupStoredRenewalAddresses: async () => {}, canUseMysql: () => true,
+    guardedStartup: false, cleanupStoredRenewalAddresses: async () => {}, canUseMysql: () => true,
     syncRenewalsFromContracts: async () => { syncCalls += 1; }, withMysqlConnection,
     ensureRenewalTables: async () => {}, renewalPublicRow: (row) => row,
     loadInvoicesForContext: async () => withMysqlConnection(async () => { invoiceReads += 1; return []; }),

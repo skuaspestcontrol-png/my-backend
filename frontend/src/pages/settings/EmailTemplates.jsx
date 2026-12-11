@@ -1,3 +1,6 @@
+import '../../styles/settingsPresentation.css';
+import { PageHeaderTitle } from '../../components/ui/PageHeader';
+import { TableViewport } from '../../components/ui/PortalPrimitives';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import useColumnResize from '../../components/table/useColumnResize';
@@ -66,9 +69,9 @@ export default function EmailTemplates() {
     minHeight: '28px',
     padding: '0 8px',
     borderRadius: '8px',
-    border: '1px solid #d1d5db',
-    background: '#fff',
-    color: '#334155',
+    border: '1px solid var(--border-soft)',
+    background: 'var(--surface-card)',
+    color: 'var(--text-secondary)',
     fontSize: '11px',
     fontWeight: 700,
     cursor: 'pointer',
@@ -112,26 +115,26 @@ export default function EmailTemplates() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: '10px' }}>
-      <h4 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#111827' }}>Email Templates</h4>
+    <section className="integration-settings" style={{ display: 'grid', gap: '10px' }}>
+      <PageHeaderTitle title="Email Templates" />
 
-      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '14px', padding: '12px', display: 'grid', gap: '8px' }}>
-        <div style={{ display: 'grid', gap: '8px', gridTemplateColumns: '1fr 1fr' }}>
-          <input placeholder="Template name" value={form.templateName} onChange={(e) => setForm((p) => ({ ...p, templateName: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px' }} />
-          <input placeholder="Template type (e.g. invoice_send)" value={form.templateType} onChange={(e) => setForm((p) => ({ ...p, templateType: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px' }} />
-          <select value={form.sendToType} onChange={(e) => setForm((p) => ({ ...p, sendToType: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px' }}><option>Customer</option><option>Technician</option><option>Sales</option><option>Admin</option></select>
-          <select value={form.attachmentOption} onChange={(e) => setForm((p) => ({ ...p, attachmentOption: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px' }}><option>None</option><option>Invoice PDF</option><option>Quotation PDF</option><option>Service Report PDF</option><option>Manual Upload</option></select>
+      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '14px', padding: '12px', display: 'grid', gap: '8px' }}>
+        <div className="integration-grid">
+          <input aria-label="Template name" placeholder="Template name" value={form.templateName} onChange={(e) => setForm((p) => ({ ...p, templateName: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '0 10px' }} />
+          <input aria-label="Template type" placeholder="Template type (e.g. invoice_send)" value={form.templateType} onChange={(e) => setForm((p) => ({ ...p, templateType: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '0 10px' }} />
+          <select aria-label="Recipient type" value={form.sendToType} onChange={(e) => setForm((p) => ({ ...p, sendToType: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '0 10px' }}><option>Customer</option><option>Technician</option><option>Sales</option><option>Admin</option></select>
+          <select aria-label="Attachment" value={form.attachmentOption} onChange={(e) => setForm((p) => ({ ...p, attachmentOption: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '0 10px' }}><option>None</option><option>Invoice PDF</option><option>Quotation PDF</option><option>Service Report PDF</option><option>Manual Upload</option></select>
         </div>
-        <input placeholder="Email Subject" value={form.emailSubject} onChange={(e) => setForm((p) => ({ ...p, emailSubject: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '0 10px' }} />
-        <textarea placeholder="Email Body (HTML supported)" value={form.emailBody} onChange={(e) => setForm((p) => ({ ...p, emailBody: e.target.value }))} style={{ minHeight: '110px', borderRadius: '8px', border: '1px solid #d1d5db', padding: '8px 10px' }} />
+        <input aria-label="Email subject" placeholder="Email Subject" value={form.emailSubject} onChange={(e) => setForm((p) => ({ ...p, emailSubject: e.target.value }))} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '0 10px' }} />
+        <textarea aria-label="Email body" placeholder="Email Body (HTML supported)" value={form.emailBody} onChange={(e) => setForm((p) => ({ ...p, emailBody: e.target.value }))} style={{ minHeight: '110px', borderRadius: '8px', border: '1px solid var(--border-soft)', padding: '8px 10px' }} />
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, fontSize: '12px' }}><input type="checkbox" checked={form.isActive} onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))} /> Active</label>
         <div className="crm-form-actions" style={{ display: 'flex', gap: '8px' }}>
           <button data-modal-primary="true" type="submit" style={{ minHeight: '34px', borderRadius: '8px', border: 'none', background: 'var(--color-primary)', color: '#fff', padding: '0 12px', fontWeight: 800, fontSize: '12px' }}>{editingId ? 'Update' : 'Add'}</button>
-          {editingId ? <button type="button" onClick={() => { setEditingId(''); setForm(emptyForm); }} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', color: '#334155', padding: '0 12px', fontWeight: 700, fontSize: '12px' }}>Cancel</button> : null}
+          {editingId ? <button type="button" onClick={() => { setEditingId(''); setForm(emptyForm); }} style={{ minHeight: '34px', borderRadius: '8px', border: '1px solid var(--border-soft)', background: 'var(--surface-card)', color: 'var(--text-secondary)', padding: '0 12px', fontWeight: 700, fontSize: '12px' }}>Cancel</button> : null}
         </div>
       </form>
 
-      <div style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '14px', overflow: 'auto' }}>
+      <TableViewport label="Email Templates register" style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '14px', overflow: 'auto' }}>
         <table style={tableStyle}>
           <colgroup>
             {tableKeys.map((key) => <col key={key} style={{ width: `${getColumnWidth(key)}px` }} />)}
@@ -156,8 +159,8 @@ export default function EmailTemplates() {
             ))}
           </tbody>
         </table>
-      </div>
-      {status ? <p style={{ margin: 0, fontSize: '12px', color: '#334155', fontWeight: 700 }}>{status}</p> : null}
+      </TableViewport>
+      {status ? <p role="status" style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 }}>{status}</p> : null}
     </section>
   );
 }

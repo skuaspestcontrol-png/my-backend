@@ -770,7 +770,10 @@ const generateInvoicePdfBuffer = async ({ invoice = {}, customer = {}, settings 
     const metaValueW = rightW - metaLabelW - metaColonW;
     const metaRowH = 11;
     let my = y + 56;
-    meta.forEach(([label, value]) => {
+    meta.forEach(([label, value], index) => {
+      const valueText = ` ${value}`;
+      const valueOptions = { width: metaValueW, align: 'left' };
+      const wrapReference = index === 0 && doc.widthOfString(valueText) > metaValueW;
       doc.font('Helvetica').fontSize(9.8).fillColor(COLORS.text).text(label, rightX, my, {
         width: metaLabelW,
         height: metaRowH,
@@ -783,16 +786,17 @@ const generateInvoicePdfBuffer = async ({ invoice = {}, customer = {}, settings 
         align: 'center',
         lineBreak: false
       });
-      doc.font('Helvetica').fontSize(9.8).fillColor(COLORS.text).text(` ${value}`, rightX + metaLabelW + metaColonW, my, {
-        width: metaValueW,
-        height: metaRowH,
-        align: 'left',
-        lineBreak: false
-      });
-      my += metaRowH;
+      const valueX = rightX + metaLabelW + metaColonW;
+      if (wrapReference) {
+        doc.text(valueText, valueX, my, valueOptions);
+        my = Math.max(my + metaRowH, doc.y + 1);
+      } else {
+        doc.text(valueText, valueX, my, { ...valueOptions, height: metaRowH, lineBreak: false });
+        my += metaRowH;
+      }
     });
 
-    y += headerH + 8;
+    y = Math.max(y + headerH, my + 4) + 8;
 
     // Bill To and Ship To
     const cardGap = 6;

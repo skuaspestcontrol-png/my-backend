@@ -1,3 +1,4 @@
+import { fetchPortalDocument, readPortalDocumentBlob } from '../utils/portalRequests';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CRMModalCloseButton } from './ui/CRMForm';
 import { createPortal } from 'react-dom';
@@ -229,18 +230,20 @@ export default function PdfPreviewModal({
 
     const loadPreview = async () => {
       try {
+        setPreviewUrl('');
         setLoading(true);
         setError('');
-        const response = await fetch(sourceUrl, { credentials: 'include' });
+        const response = await fetchPortalDocument(sourceUrl, { credentials: 'include' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const contentType = String(response.headers.get('content-type') || '').toLowerCase();
         if (!contentType.includes('application/pdf')) {
           throw new Error(`Unexpected content type: ${contentType || 'unknown'}`);
         }
-        const blob = await response.blob();
+        const blob = await readPortalDocumentBlob(response);
         if (!blob || blob.size === 0) throw new Error('Empty PDF');
+        if (!active) return;
         objectUrl = URL.createObjectURL(blob);
-        if (active) setPreviewUrl(objectUrl);
+        setPreviewUrl(objectUrl);
       } catch (loadError) {
         if (active) {
           console.warn('PDF preview blob load failed.', loadError);
@@ -274,13 +277,13 @@ export default function PdfPreviewModal({
     }
     try {
       setLoading(true);
-      const response = await fetch(sourceUrl, { credentials: 'include' });
+      const response = await fetchPortalDocument(sourceUrl, { credentials: 'include' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const contentType = String(response.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/pdf')) {
         throw new Error(`Unexpected content type: ${contentType || 'unknown'}`);
       }
-      const blob = await response.blob();
+      const blob = await readPortalDocumentBlob(response);
       const blobUrl = URL.createObjectURL(blob);
       downloadBlob(blobUrl, downloadFileName || title || 'document.pdf');
       setTimeout(() => URL.revokeObjectURL(blobUrl), 0);

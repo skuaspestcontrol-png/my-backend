@@ -1,3 +1,7 @@
+import '../../styles/administrationPresentation.css';
+import { PageHeaderTitle } from '../../components/ui/PageHeader';
+import { TableViewport } from '../../components/ui/PortalPrimitives';
+import StatusBadge from '../../components/ui/StatusBadge';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { getPortalUserName } from '../../utils/portalAuth';
@@ -66,7 +70,7 @@ export default function WhatsAppLogs() {
     minWidth: `${getColumnWidth(key)}px`,
     maxWidth: `${getColumnWidth(key)}px`
   });
-  const cellStyle = (key, align = 'left') => ({ padding: '10px', borderTop: '1px solid #f1f5f9', position: 'relative', width: `${getColumnWidth(key)}px`, minWidth: `${getColumnWidth(key)}px`, maxWidth: `${getColumnWidth(key)}px`, textAlign: align });
+  const cellStyle = (key, align = 'left') => ({ padding: '10px', borderTop: '1px solid var(--border-soft)', position: 'relative', width: `${getColumnWidth(key)}px`, minWidth: `${getColumnWidth(key)}px`, maxWidth: `${getColumnWidth(key)}px`, textAlign: align });
 
   const load = async () => {
     try {
@@ -96,10 +100,10 @@ export default function WhatsAppLogs() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: '12px' }}>
-      <h2 style={{ margin: 0, fontSize: '26px', fontWeight: 800, color: '#111827' }}>WhatsApp Message Logs</h2>
-      {status ? <p style={{ margin: 0, fontSize: '12px', color: '#334155', fontWeight: 700 }}>{status}</p> : null}
-      <div style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '16px', overflow: 'auto' }}>
+    <section className="administration-register" style={{ display: 'grid', gap: '12px' }}>
+      <PageHeaderTitle title="WhatsApp Message Logs" />
+      {status ? <p role="status" style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 }}>{status}</p> : null}
+      <TableViewport label="WhatsApp Message Logs records" style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '16px', overflow: 'auto' }}>
         <table style={tableStyle}>
           <colgroup>
             {tableKeys.map((key) => <col key={key} style={{ width: `${getColumnWidth(key)}px` }} />)}
@@ -130,18 +134,18 @@ export default function WhatsAppLogs() {
                 <td style={cellStyle('module')}>{row.moduleName || '-'}</td>
                 <td style={{ ...cellStyle('message'), whiteSpace: 'pre-wrap' }}>{row.message || '-'}</td>
                 <td style={cellStyle('attachment', 'center')}>{row.attachmentUrl ? <a href={row.attachmentUrl} target="_blank" rel="noreferrer">Open</a> : '-'}</td>
-                <td style={{ ...cellStyle('status', 'center'), fontWeight: 800, color: row.status === 'sent' ? '#166534' : row.status === 'failed' ? '#b91c1c' : '#334155' }}>{String(row.status || '').toUpperCase()}</td>
+                <td style={cellStyle('status', 'center')}><StatusBadge status={row.status === 'sent' ? 'active' : row.status === 'failed' ? 'danger' : 'neutral'}>{String(row.status || '—').toUpperCase()}</StatusBadge></td>
                 <td style={{ ...cellStyle('response'), whiteSpace: 'pre-wrap' }}>{row.errorMessage || JSON.stringify(row.apiResponse || {})}</td>
                 <td style={cellStyle('action', 'center')}>
                   {row.status === 'failed' ? (
-                    <button type="button" onClick={() => retry(row.id)} disabled={retryBusyId === row.id} style={{ minHeight: '32px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', padding: '0 10px', fontWeight: 700 }}>{retryBusyId === row.id ? 'Retrying...' : 'Retry'}</button>
+                    <button type="button" aria-label={`Retry WhatsApp message for ${row.recipientName || "recipient"}`} onClick={() => retry(row.id)} disabled={retryBusyId === row.id} style={{ minHeight: '32px', borderRadius: '8px', border: '1px solid var(--border-soft)', background: 'var(--surface-card)', color: 'var(--text-primary)', padding: '0 10px', fontWeight: 700 }}>{retryBusyId === row.id ? 'Retrying...' : 'Retry'}</button>
                   ) : '—'}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
     </section>
   );
 }

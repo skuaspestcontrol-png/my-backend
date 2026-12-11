@@ -1,3 +1,5 @@
+import '../../styles/reportPresentation.css';
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCcw } from 'lucide-react';
 import {
@@ -259,11 +261,14 @@ export default function SalesPerformanceReports() {
         ? { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
         : { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' };
   const chartGridStyle = getChartGridStyle(viewportWidth);
-  const chartAxisProps = getChartAxisProps({ mobile: isMobile });
+  const chartAxisProps = getChartAxisProps({ mobile: isMobile, angledMobile: chartData.length > 2 });
   const chartHeight = getChartHeight({ mobile: isMobile });
+  const chartMargin = { ...getChartMargin({ mobile: isMobile }), left: 12 };
   const currencyAxisProps = getCurrencyAxisProps({ mobile: isMobile });
   const barChartProps = getBarChartProps(chartData.length, { mobile: isMobile });
-  const chartMinWidth = isMobile ? Math.max(760, chartData.length * 76) : 0;
+  const chartMinWidth = isMobile && chartData.length > 2
+    ? Math.max(760, chartData.length * 76)
+    : 0;
   const exportColumns = [
     'SalesPerson',
     'Month',
@@ -374,7 +379,7 @@ export default function SalesPerformanceReports() {
 
   return (
     <div
-      className="crm-page sales-performance-page sales-reports-page"
+      className="crm-page sales-customer-page sales-performance-page sales-reports-page"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -387,12 +392,11 @@ export default function SalesPerformanceReports() {
       }}
     >
       <PageHeader
-        title="Reports"
+        variant="glass" title="Sales Reports"
         subtitle="Review target vs achievement reports and export the current result set as CSV."
         titleStyle={isMobile ? { fontSize: 24, lineHeight: 1.1 } : undefined}
         subtitleStyle={isMobile ? { fontSize: 13, lineHeight: 1.3 } : undefined}
         action={(
-          viewportWidth <= 640 ? null : (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: viewportWidth <= 480 ? 'stretch' : 'flex-end', maxWidth: '100%' }}>
               <AppButton
                 variant="outline"
@@ -415,7 +419,6 @@ export default function SalesPerformanceReports() {
                 CSV Export
               </AppButton>
             </div>
-          )
         )}
       />
 
@@ -470,7 +473,7 @@ export default function SalesPerformanceReports() {
                 <div className="sales-chart-scroll">
                   <ChartSurface height={chartHeight} minWidth={chartMinWidth}>
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={getChartMargin({ mobile: isMobile })} barCategoryGap={barChartProps.barCategoryGap} barGap={barChartProps.barGap}>
+                      <BarChart data={chartData} margin={chartMargin} barCategoryGap={barChartProps.barCategoryGap} barGap={barChartProps.barGap}>
                         <CartesianGrid stroke={salesChartTheme.gridStroke} vertical={false} />
                         <XAxis dataKey="employeeName" {...chartAxisProps} />
                         <YAxis {...currencyAxisProps} />
@@ -501,7 +504,7 @@ export default function SalesPerformanceReports() {
                 <div className="sales-chart-scroll">
                   <ChartSurface height={chartHeight} minWidth={chartMinWidth}>
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={getChartMargin({ mobile: isMobile })} barCategoryGap={barChartProps.barCategoryGap} barGap={barChartProps.barGap}>
+                      <BarChart data={chartData} margin={chartMargin} barCategoryGap={barChartProps.barCategoryGap} barGap={barChartProps.barGap}>
                         <CartesianGrid stroke={salesChartTheme.gridStroke} vertical={false} />
                         <XAxis dataKey="employeeName" {...chartAxisProps} />
                         <YAxis {...currencyAxisProps} />
@@ -530,7 +533,7 @@ export default function SalesPerformanceReports() {
 
           <AppCard title="Report Table" className="crm-table-card" style={compactCardStyle} headerStyle={compactHeaderStyle} bodyStyle={compactBodyStyle}>
             {rows.length ? (
-              <div className="table-scroll-x sales-report-table-scroll" style={{ ...tableWrapStyle, touchAction: 'pan-x' }}>
+              <div className="table-scroll-x sales-table-scroll sales-report-table-scroll" role="region" aria-label="Sales report records" tabIndex={0} style={{ ...tableWrapStyle, touchAction: 'auto' }}>
                 <table className="table-clean sales-performance-report-table sales-performance-table" style={reportTableStyle}>
                   <colgroup>
                     {reportTableColumns.map((column) => (
@@ -561,7 +564,7 @@ export default function SalesPerformanceReports() {
                   <tbody>
                     {rows.map((row) => (
                       <tr key={`${row.employeeId}-${row.year}-${row.month}`} style={{ height: viewportWidth <= 640 ? 46 : 50 }}>
-                        <td className="table-name-cell table-sticky-first sticky-sales-person" style={{ ...bodyCellStyle, background: '#fff' }}>{row.employeeName}</td>
+                        <td className="table-name-cell table-sticky-first sticky-sales-person" style={{ ...bodyCellStyle, background: 'var(--surface-card)' }}>{row.employeeName}</td>
                         <td className="table-number-cell" style={bodyCellStyle}>{money(row.monthlyTarget)}</td>
                         <td className="table-number-cell" style={bodyCellStyle}>
                           <span style={{ color: metricColor(row.monthlyAchieved, row.monthlyTarget), fontWeight: 700 }}>

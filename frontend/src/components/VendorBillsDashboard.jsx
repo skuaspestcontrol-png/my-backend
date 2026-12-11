@@ -1,15 +1,17 @@
+import AppButton from './ui/AppButton';
+import '../styles/purchasePresentation.css';
 import { formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import { PageHeaderTitle } from './ui/PageHeader';
 import { Receipt, CheckCircle2, Clock, Pencil } from 'lucide-react';
 import AppCard from './ui/AppCard';
 import DashboardStatCard from './ui/DashboardStatCard';
-import { SummaryCardGrid } from './ui/PortalPrimitives';
+import { SummaryCardGrid, TableViewport } from './ui/PortalPrimitives';
 import StatusBadge from './ui/StatusBadge';
 import EmptyState from './ui/EmptyState';
 import '../styles/glassContent.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CRMModalCloseButton } from './ui/CRMForm';
+import { CRMModal, CRMModalCloseButton } from './ui/CRMForm';
 import axios from 'axios';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2, X } from 'lucide-react';
@@ -18,7 +20,6 @@ import { useColumnResize } from './table/useColumnResize';
 import { triggerDashboardRefresh } from '../utils/dashboardRefresh';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const VENDOR_BILLS_CACHE_KEY = 'vendor_bills_dashboard_cache_v1';
 
 const taxOptions = [0, 5, 12, 18];
 
@@ -140,32 +141,9 @@ const toDateOnly = (value) => {
 };
 const formatDateDisplay = (value) => formatPortalDate(toDateOnly(value));
 
-const readVendorBillsCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(VENDOR_BILLS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeVendorBillsCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readVendorBillsCache() || {};
-    window.sessionStorage.setItem(VENDOR_BILLS_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
-
 export default function VendorBillsDashboard() {
-  const [cachedDashboard] = useState(() => readVendorBillsCache());
-  const [vendors, setVendors] = useState(() => Array.isArray(cachedDashboard?.vendors) ? cachedDashboard.vendors : []);
-  const [bills, setBills] = useState(() => Array.isArray(cachedDashboard?.bills) ? cachedDashboard.bills : []);
+  const [vendors, setVendors] = useState([]);
+  const [bills, setBills] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState('');
   const [form, setForm] = useState(emptyForm);
@@ -187,10 +165,6 @@ export default function VendorBillsDashboard() {
       if (loadRequestRef.current !== requestId) return;
       setVendors(Array.isArray(vendorsRes.data) ? vendorsRes.data : []);
       setBills(Array.isArray(billsRes.data) ? billsRes.data : []);
-      mergeVendorBillsCache({
-        vendors: Array.isArray(vendorsRes.data) ? vendorsRes.data : [],
-        bills: Array.isArray(billsRes.data) ? billsRes.data : []
-      });
     } catch (error) {
       console.error('Failed to load vendor bills data', error);
     }
@@ -376,22 +350,22 @@ export default function VendorBillsDashboard() {
   };
 
   return (
-    <section className="vendor-bills-page glass-content glass-finance-content" style={shell.page}>
+    <section className="vendor-bills-page purchase-presentation glass-content glass-finance-content" style={shell.page}>
       <div className="portal-page-toolbar glass-header" style={shell.topbar}>
         <PageHeaderTitle title="Vendor Bills" subtitle="Manage vendor bills, payments and outstanding balances." icon={Receipt} />
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" className="glass-primary-action" style={shell.buttonPrimary} onClick={openNew}><Plus size={16} />New Bill</button>
+          <AppButton type="button" iconLeft={<Plus size={16} />} onClick={openNew}>New Bill</AppButton>
         </div>
       </div>
 
-      <section aria-label="Vendor Bills Summary"><h3 className="glass-section-label">Vendor Bills Summary</h3><SummaryCardGrid className="glass-summary-grid">
+      <section aria-label="Vendor Bills Summary"><h2 className="glass-section-label">Vendor Bills Summary</h2><SummaryCardGrid className="glass-summary-grid">
         <DashboardStatCard variant="glass" title="Total Vendor Bills" value={summary.count} icon={<Receipt size={22} />} tone="var(--ui-link)" />
         <DashboardStatCard variant="glass" title="Total Paid" value={formatINR(summary.paidAmount)} icon={<CheckCircle2 size={22} />} tone="var(--status-active-text)" />
         <DashboardStatCard variant="glass" title="Outstanding" value={formatINR(summary.openAmount)} icon={<Clock size={22} />} tone="var(--status-pending-text)" />
       </SummaryCardGrid></section>
 
       <AppCard className="glass-surface glass-register-panel" style={{ overflow: 'visible' }} bodyStyle={{ padding: 0 }} title={<span className="glass-panel-title"><Receipt size={18} aria-hidden="true" />Vendor Bills <small>{bills.length} records</small></span>}>
-      <div className="glass-register-scroll" style={shell.tableWrap}>
+      <TableViewport className="glass-register-scroll" label="Vendor bill records" style={shell.tableWrap}>
         <table className="portal-data-table" style={billTableStyle}>
           <colgroup>{billColumns.map((key) => <col key={key} style={{ width: `${getColumnWidth(key) || billColumnWidths[key] || 100}px` }} />)}</colgroup>
           <thead>
@@ -425,32 +399,37 @@ export default function VendorBillsDashboard() {
             {bills.length === 0 ? <tr><td style={shell.td} colSpan={8}><EmptyState title="No vendor bills found." /></td></tr> : null}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
 
       </AppCard>
 
       {showModal ? createPortal(
         <div style={modalOverlayStyle} onClick={closeModal}>
-          <form role="dialog" aria-modal="true" className="crm-modal-surface glass-dialog" style={modalStyle} onSubmit={saveBill} onClick={(event) => event.stopPropagation()}>
-            <div className="crm-modal-surface-header glass-dialog-header" style={modalHeaderStyle}><h3 style={shell.headerTitle}>{editingId ? 'Edit Vendor Bill' : 'New Vendor Bill'}</h3><CRMModalCloseButton type="button" style={shell.closeBtn} onClick={closeModal} /></div>
+          <CRMModal as="form" aria-labelledby="vendor-bill-dialog-title" className="glass-dialog purchase-dialog" style={modalStyle} onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isSaving) {
+              event.stopPropagation();
+              closeModal();
+            }
+          }} onSubmit={saveBill} onClick={(event) => event.stopPropagation()}>
+            <div className="crm-modal-surface-header glass-dialog-header" style={modalHeaderStyle}><h3 id="vendor-bill-dialog-title" style={shell.headerTitle}>{editingId ? 'Edit Vendor Bill' : 'New Vendor Bill'}</h3><CRMModalCloseButton type="button" style={shell.closeBtn} onClick={closeModal} /></div>
             <div className="crm-modal-surface-body glass-dialog-body" style={formBodyStyle}>
               <div style={row2Style}>
-                <label style={shell.label}>Vendor Name*</label>
-                <select style={shell.input} value={form.vendorId} onChange={(e) => updateForm('vendorId', e.target.value)}>
+                <label htmlFor="vendor-bill-vendorId" style={shell.label}>Vendor Name*</label>
+                <select id="vendor-bill-vendorId" style={shell.input} value={form.vendorId} onChange={(e) => updateForm('vendorId', e.target.value)}>
                   <option value="">Select Vendor</option>
                   {vendors.map((v) => <option key={v._id} value={v._id}>{v.companyName}</option>)}
                 </select>
               </div>
 
               <div style={row4Style}>
-                <label style={shell.label}>Bill Number*</label>
-                <input style={shell.input} value={form.billNumber} onChange={(e) => updateForm('billNumber', e.target.value)} />
-                <label style={shell.label}>Date</label>
-                <input type="date" style={dateInputStyle} value={form.date} onChange={(e) => updateForm('date', e.target.value)} />
-                <label style={shell.label}>Due Date</label>
-                <input type="date" style={dateInputStyle} value={form.dueDate} onChange={(e) => updateForm('dueDate', e.target.value)} />
-                <label style={shell.label}>Bill Type</label>
-                <select style={shell.input} value={form.invoiceType} onChange={(e) => updateForm('invoiceType', e.target.value)}>
+                <label htmlFor="vendor-bill-billNumber" style={shell.label}>Bill Number*</label>
+                <input id="vendor-bill-billNumber" style={shell.input} value={form.billNumber} onChange={(e) => updateForm('billNumber', e.target.value)} />
+                <label htmlFor="vendor-bill-date" style={shell.label}>Date</label>
+                <input id="vendor-bill-date" type="date" style={dateInputStyle} value={form.date} onChange={(e) => updateForm('date', e.target.value)} />
+                <label htmlFor="vendor-bill-dueDate" style={shell.label}>Due Date</label>
+                <input id="vendor-bill-dueDate" type="date" style={dateInputStyle} value={form.dueDate} onChange={(e) => updateForm('dueDate', e.target.value)} />
+                <label htmlFor="vendor-bill-invoiceType" style={shell.label}>Bill Type</label>
+                <select id="vendor-bill-invoiceType" style={shell.input} value={form.invoiceType} onChange={(e) => updateForm('invoiceType', e.target.value)}>
                   <option value="GST">GST Bill</option>
                   <option value="NON GST">Non GST Bill</option>
                 </select>
@@ -483,21 +462,21 @@ export default function VendorBillsDashboard() {
                           <tr key={`line-${index}`}>
                             <td style={isMobile ? shell.itemTd : itemCellStyle('itemName')}>
                               <div style={{ display: 'grid', gap: '8px' }}>
-                                <input style={shell.input} value={line.itemName} placeholder="Type item name" onChange={(e) => updateLine(index, { itemName: e.target.value })} />
-                                <textarea style={shell.textArea} value={line.description} placeholder="Description" onChange={(e) => updateLine(index, { description: e.target.value })} />
+                                <input aria-label={`Item name for line ${index + 1}`} style={shell.input} value={line.itemName} placeholder="Type item name" onChange={(e) => updateLine(index, { itemName: e.target.value })} />
+                                <textarea aria-label={`Description for line ${index + 1}`} style={shell.textArea} value={line.description} placeholder="Description" onChange={(e) => updateLine(index, { description: e.target.value })} />
                                 {isMobile ? (
                                   <>
-                                    <div style={mobileItemGridStyle}>
-                                      <input style={shell.input} type="number" min="0" step="0.01" value={line.quantity} onChange={(e) => updateLine(index, { quantity: e.target.value })} placeholder="Quantity" />
-                                      <input style={shell.input} type="number" min="0" step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: e.target.value })} placeholder="Rate" />
+                                    <div className="purchase-line-controls" style={mobileItemGridStyle}>
+                                      <input aria-label={`Quantity for line ${index + 1}`} style={shell.input} type="number" min="0" step="0.01" value={line.quantity} onChange={(e) => updateLine(index, { quantity: e.target.value })} placeholder="Quantity" />
+                                      <input aria-label={`Rate for line ${index + 1}`} style={shell.input} type="number" min="0" step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: e.target.value })} placeholder="Rate" />
                                     </div>
-                                    <div style={mobileItemGridStyle}>
-                                      <select style={shell.input} value={line.taxRate} onChange={(e) => updateLine(index, { taxRate: e.target.value })} disabled={form.invoiceType === 'NON GST'}>
+                                    <div className="purchase-line-controls" style={mobileItemGridStyle}>
+                                      <select aria-label={`GST rate for line ${index + 1}`} style={shell.input} value={line.taxRate} onChange={(e) => updateLine(index, { taxRate: e.target.value })} disabled={form.invoiceType === 'NON GST'}>
                                         {(form.invoiceType === 'NON GST' ? [0] : taxOptions).map((tax) => <option key={tax} value={String(tax)}>{tax}%</option>)}
                                       </select>
                                       <div style={{ ...shell.input, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                         <strong>{formatINR(amount)}</strong>
-                                        <button type="button" style={shell.iconButton} onClick={() => removeLine(index)}><Trash2 size={14} /></button>
+                                        <button type="button" style={shell.iconButton} aria-label={`Remove line ${index + 1}`} onClick={() => removeLine(index)}><Trash2 size={14} /></button>
                                       </div>
                                     </div>
                                   </>
@@ -506,13 +485,13 @@ export default function VendorBillsDashboard() {
                             </td>
                             {!isMobile ? (
                               <>
-                                <td style={itemCellStyle('quantity', 'center')}><input style={shell.input} type="number" min="0" step="0.01" value={line.quantity} onChange={(e) => updateLine(index, { quantity: e.target.value })} /></td>
-                                <td style={itemCellStyle('rate', 'center')}><input style={shell.input} type="number" min="0" step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: e.target.value })} /></td>
-                                <td style={itemCellStyle('tax', 'center')}><select style={shell.input} value={line.taxRate} onChange={(e) => updateLine(index, { taxRate: e.target.value })} disabled={form.invoiceType === 'NON GST'}>{(form.invoiceType === 'NON GST' ? [0] : taxOptions).map((tax) => <option key={tax} value={String(tax)}>{tax}%</option>)}</select></td>
+                                <td style={itemCellStyle('quantity', 'center')}><input aria-label={`Quantity for line ${index + 1}`} style={shell.input} type="number" min="0" step="0.01" value={line.quantity} onChange={(e) => updateLine(index, { quantity: e.target.value })} /></td>
+                                <td style={itemCellStyle('rate', 'center')}><input aria-label={`Rate for line ${index + 1}`} style={shell.input} type="number" min="0" step="0.01" value={line.rate} onChange={(e) => updateLine(index, { rate: e.target.value })} /></td>
+                                <td style={itemCellStyle('tax', 'center')}><select aria-label={`GST rate for line ${index + 1}`} style={shell.input} value={line.taxRate} onChange={(e) => updateLine(index, { taxRate: e.target.value })} disabled={form.invoiceType === 'NON GST'}>{(form.invoiceType === 'NON GST' ? [0] : taxOptions).map((tax) => <option key={tax} value={String(tax)}>{tax}%</option>)}</select></td>
                                 <td style={{ ...itemCellStyle('amount', 'center'), fontWeight: 700 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                     <span>{formatINR(amount)}</span>
-                                    <button type="button" style={shell.iconButton} onClick={() => removeLine(index)}><Trash2 size={14} /></button>
+                                    <button type="button" style={shell.iconButton} aria-label={`Remove line ${index + 1}`} onClick={() => removeLine(index)}><Trash2 size={14} /></button>
                                   </div>
                                 </td>
                               </>
@@ -526,7 +505,7 @@ export default function VendorBillsDashboard() {
               </div>
               <div><button type="button" style={shell.addRowBtn} onClick={addLine}>Add New Row</button></div>
 
-              <div style={shell.totalsWrap}>
+              <div className="purchase-totals" style={shell.totalsWrap}>
                 <div style={shell.totalRow}><span>Sub Total</span><strong>{formatINR(form.subtotal)}</strong></div>
                 <div style={shell.totalRow}><span>Tax</span><strong>{formatINR(form.totalTax)}</strong></div>
                 <div style={shell.totalRow}><span>Total</span><strong>{formatINR(form.total)}</strong></div>
@@ -539,8 +518,8 @@ export default function VendorBillsDashboard() {
                   <div style={{ display: 'grid', gap: '8px' }}>
                     {(Array.isArray(form.paymentSplits) ? form.paymentSplits : []).map((split, index) => (
                       <div key={`split-${index}`} style={shell.splitRow}>
-                        <input style={shell.input} value={split.mode || ''} onChange={(e) => updatePaymentSplit(index, { mode: e.target.value })} placeholder="Mode" />
-                        <input style={shell.input} type="number" min="0" step="0.01" value={split.amount || '0'} onChange={(e) => updatePaymentSplit(index, { amount: e.target.value })} placeholder="Amount" />
+                        <input style={shell.input} value={split.mode || ''} onChange={(e) => updatePaymentSplit(index, { mode: e.target.value })} placeholder="Mode" aria-label={`Payment method ${index + 1}`} />
+                        <input style={shell.input} type="number" min="0" step="0.01" value={split.amount || '0'} onChange={(e) => updatePaymentSplit(index, { amount: e.target.value })} placeholder="Amount" aria-label={`Payment amount ${index + 1}`} />
                       </div>
                     ))}
                     <div><button type="button" style={shell.addRowBtn} onClick={addPaymentSplit}>Add Split Payment</button></div>
@@ -549,16 +528,16 @@ export default function VendorBillsDashboard() {
               </div>
 
               <div style={row2Style}>
-                <label style={shell.label}>Notes</label>
-                <textarea style={shell.textArea} value={form.notes} onChange={(e) => updateForm('notes', e.target.value)} />
+                <label htmlFor="vendor-bill-notes" style={shell.label}>Notes</label>
+                <textarea id="vendor-bill-notes" style={shell.textArea} value={form.notes} onChange={(e) => updateForm('notes', e.target.value)} />
               </div>
             </div>
             <div className="crm-modal-surface-footer glass-dialog-footer" style={shell.modalFooter}>
-              {saveError ? <div style={{ marginRight: 'auto', fontSize: '12px', color: '#dc2626', fontWeight: 700 }}>{saveError}</div> : null}
+              {saveError ? <div role="alert" style={{ marginRight: 'auto', fontSize: '12px', color: 'var(--status-danger-text)', fontWeight: 700 }}>{saveError}</div> : null}
               <button type="button" style={shell.cancelButton} onClick={closeModal}>Cancel</button>
               <button data-modal-primary="true"    type="submit" style={shell.saveButton} disabled={isSaving}>{isSaving ? 'Saving...' : 'Save Bill'}</button>
             </div>
-          </form>
+          </CRMModal>
         </div>,
         document.body
       ) : null}

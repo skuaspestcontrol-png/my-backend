@@ -1,0 +1,62 @@
+:is(.settings-page, .integration-settings) :is(.settings-panel, .settings-content-shell, .settings-general-content, .settings-integration-content, .integration-grid, .portal-field, label) {
+  min-width: 0;
+}
+
+.integration-settings {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+}
+
+.integration-settings > :is(form, .glass-table-viewport) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.integration-settings .integration-grid {
+  display: grid;
+  gap: var(--space-3, 12px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.integration-settings :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  color: var(--text-primary);
+  background: var(--input-bg);
+}
+
+.integration-settings .integration-token-status {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+:is(.settings-page, .integration-settings) :is(button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  html[data-theme] body :is(.settings-page, .integration-settings) :is(button, input, textarea, select):not([type="checkbox"], [type="radio"], [type="hidden"], [data-column-resize-handle]) {
+    min-height: 44px !important;
+  }
+}
+
+
+html[data-theme] body .settings-page .settings-page-header .crm-page-header-copy h1 {
+  color: #fff !important;
+}
+
+html[data-theme] body .settings-page .settings-page-header .crm-page-header-copy p {
+  color: #dce9ff !important;
+}
+
+@media (max-width: 767px) {
+  html[data-theme][data-branding] body .settings-page.settings-glass
+    .settings-general-content .settings-profile-upload button {
+    min-block-size: var(--portal-touch-target) !important;
+    min-inline-size: var(--portal-touch-target);
+  }
+}

@@ -3,7 +3,8 @@ import ModuleWorkspace from './ModuleWorkspace';
 
 export default function SalesPortal() {
   return (
-    <ModuleWorkspace
+    <div className="sales-customer-page">
+      <ModuleWorkspace
       variant="glass"
       badge="Sales Portal"
       title="Sales Team Dashboard"
@@ -28,6 +29,7 @@ export default function SalesPortal() {
       ]}
       sideTitle="Pipeline discipline"
       sideText="A clean handoff from lead to contract to invoice keeps revenue predictable and teams aligned."
-    />
+      />
+    </div>
   );
 }

@@ -60,6 +60,25 @@
   --status-danger-text: #991b1b;
   --status-info-bg: #dbeafe;
   --status-info-text: #1e40af;
+  --status-neutral-bg: #e8edf5;
+  --status-neutral-text: #334155;
+  --portal-space-1: 4px;
+  --portal-space-2: 8px;
+  --portal-space-3: 12px;
+  --portal-space-4: 16px;
+  --portal-space-6: 24px;
+  --portal-page-inset: clamp(var(--portal-space-3), 1.3vw, var(--portal-space-6));
+  --portal-control-height: 40px;
+  --portal-touch-target: 44px;
+  --portal-control-radius: 10px;
+  --portal-panel-radius: 12px;
+  --portal-type-label: 13px;
+  --portal-type-control: 16px;
+  --portal-type-section: 18px;
+  --portal-weight-label: 700;
+  --portal-control-border: #76899f;
+  --portal-focus-color: #0052d9;
+  --portal-disabled-opacity: .65;
 }
 html[data-theme="dark"] {
   --ui-page: #0b1220;
@@ -114,6 +133,10 @@ html[data-theme="dark"] {
   --status-danger-text: #fda4af;
   --status-info-bg: #203d63;
   --status-info-text: #a9ceff;
+  --status-neutral-bg: #30415d;
+  --status-neutral-text: #e2e8f0;
+  --portal-control-border: #7286a2;
+  --portal-focus-color: #a9ceff;
 }
 /* Saved branding data stays intact; these are the approved portal's structural slots. */
 .portal-design-system,
@@ -157,7 +180,7 @@ html[data-theme] body .portal-design-system .main-content {
   color: var(--ui-text);
 }
 html[data-theme] body .portal-design-system .main-content {
-  padding: clamp(12px, 1.3vw, 24px) !important;
+  padding: var(--portal-page-inset) !important;
   overflow-x: auto;
 }
 html[data-theme] body .portal-design-system .dashboard-container {
@@ -293,6 +316,10 @@ html[data-theme] body .portal-design-system .main-content :is(input,select,texta
 .portal-design-system :is(input,select,textarea) { accent-color: var(--ui-action); }
 html[data-theme] body .portal-design-system :focus-visible,
 html[data-theme] body .crm-modal-surface :focus-visible { outline: 2px solid var(--ui-link); outline-offset: 2px; }
+html[data-theme] body .portal-design-system .topbar button[aria-label="Logout"]:focus-visible {
+  outline-color: var(--brand-header-text);
+  box-shadow: none;
+}
 html[data-theme][data-branding] body .portal-design-system .main-content .crm-button {
   border-radius: 8px !important;
   font-weight: 650;
@@ -533,3 +560,136 @@ html[data-theme][data-branding] body .portal-design-system .portal-toolbar-icon-
   border: 1px solid var(--ui-glass-border) !important; border-radius: 8px !important;
 }
 .portal-toolbar-icon-button svg { color: inherit !important; }
+
+/* Opt-in controls for pilot modules. The existing portal shell retains its styles. */
+.portal-field {
+  display: block;
+  min-width: 0;
+}
+.portal-field-label {
+  display: block;
+  color: var(--ui-muted);
+  font-size: var(--portal-type-label);
+  font-weight: var(--portal-weight-label);
+}
+.portal-section-heading {
+  margin: 0;
+  font-size: var(--portal-type-section);
+  font-weight: var(--portal-weight-label);
+  color: var(--ui-text);
+}
+.portal-foundation :is(input, select, textarea, button, a) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.portal-foundation :is(.portal-split-layout, .portal-field-layout, .portal-kpi-grid, .glass-table-frame) > * {
+  min-inline-size: 0;
+}
+.portal-foundation .portal-kpi-grid :is(p, strong, span) { overflow-wrap: anywhere; }
+.portal-foundation :is(button, a) { overflow-wrap: anywhere; }
+.portal-foundation :is(button, input, select, textarea):disabled { opacity: var(--portal-disabled-opacity); }
+html[data-theme] body .portal-design-system .main-content .portal-foundation
+  :is(.portal-field, .portal-field-layout) :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
+  border-color: var(--portal-control-border) !important;
+}
+html[data-theme] body .portal-design-system .portal-foundation :focus-visible {
+  outline-color: var(--portal-focus-color);
+}
+.portal-mobile-nav {
+  overscroll-behavior: contain;
+  padding-bottom: calc(var(--portal-space-6) + env(safe-area-inset-bottom, 0px)) !important;
+}
+.portal-drawer-close {
+  flex: 0 0 var(--portal-touch-target);
+  min-height: var(--portal-touch-target);
+  margin-inline-start: var(--portal-space-2);
+  border-radius: var(--portal-control-radius);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--brand-header-text);
+  font: inherit;
+  font-size: 24px;
+  cursor: pointer;
+}
+.crm-modal-overlay.portal-overlay-backdrop {
+  padding: max(var(--portal-space-3), env(safe-area-inset-top, 0px))
+    max(var(--portal-space-3), env(safe-area-inset-right, 0px))
+    max(var(--portal-space-3), env(safe-area-inset-bottom, 0px))
+    max(var(--portal-space-3), env(safe-area-inset-left, 0px));
+}
+.crm-modal.portal-overlay-panel {
+  max-block-size: 100%;
+  min-inline-size: 0;
+  overscroll-behavior: contain;
+}
+.portal-overlay-panel .crm-modal-body {
+  min-block-size: 0;
+  overscroll-behavior: contain;
+}
+/* Keep split panels responsive to the workspace, including pinned sidebars. */
+@container portal-main (max-width: 760px) {
+  .portal-foundation .portal-split-layout { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@container portal-main (max-width: 560px) {
+  .portal-foundation .portal-field-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .portal-foundation .portal-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 767px) {
+  /* Existing portal rules set fixed heights. Only opted-in actions and fields use touch sizing. */
+  html[data-theme] body .portal-design-system .main-content .portal-foundation
+    :is(button, .crm-page-header-action a, .glass-header-actions a),
+  html[data-theme] body .portal-overlay-panel :is(.crm-modal-header, .crm-modal-footer) button {
+    min-height: var(--portal-touch-target) !important;
+    min-width: var(--portal-touch-target) !important;
+  }
+  html[data-theme] body .portal-design-system .main-content .portal-foundation
+    :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"]) {
+    min-height: var(--portal-touch-target) !important;
+    font-size: var(--portal-type-control) !important;
+  }
+}
+@media (max-width: 991px) {
+  .portal-glass-shell .sidebar[aria-modal="true"] {
+    padding-inline-start: env(safe-area-inset-left, 0px);
+    padding-block-start: env(safe-area-inset-top, 0px);
+  }
+}
+
+/* Enlarge discrete touch actions while leaving calendar cells and column handles compact. */
+@media (max-width: 767px) {
+  html[data-theme][data-branding] body .portal-design-system .main-content
+    :is(.portal-page-toolbar, .glass-page-actions, .glass-header-actions, .glass-workspace-actions,
+        .crm-page-header-action, .portal-table-pagination, .glass-register-head, .glass-filter-panel, .crm-filter-card)
+    :is(button, a[href]):not([data-column-resize-handle]),
+  html[data-theme] body :is(.crm-modal-surface-footer, .skuas-modal-header)
+    button:not([data-column-resize-handle]) {
+    min-block-size: var(--portal-touch-target) !important;
+    min-inline-size: var(--portal-touch-target) !important;
+  }
+
+  html[data-theme][data-branding] body .portal-design-system .main-content
+    :is(.glass-filter-panel, .crm-filter-card, .portal-page-toolbar)
+    :is(input, select):not([type="hidden"], [type="checkbox"], [type="radio"]) {
+    min-block-size: var(--portal-touch-target) !important;
+    max-inline-size: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .portal-breadcrumbs { margin-block-end: 6px; }
+  .portal-breadcrumbs a {
+    min-block-size: var(--portal-touch-target);
+    min-inline-size: var(--portal-touch-target);
+  }
+
+  /* Density stays in the table viewport; resize handles keep their existing geometry. */
+  html[data-theme] body .portal-design-system .main-content
+    :is(.glass-table-viewport, .glass-register-scroll) thead th > button:not([data-column-resize-handle]),
+  html[data-theme] body .portal-design-system .main-content
+    :is(.glass-table-toolbar, .crm-form-actions) > button:not([data-column-resize-handle]),
+  html[data-theme] body .portal-design-system .main-content
+    .crm-form-row :is(.crm-input, .crm-select):not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"]) {
+    min-block-size: var(--portal-touch-target) !important;
+    min-inline-size: var(--portal-touch-target) !important;
+  }
+}

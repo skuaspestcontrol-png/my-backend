@@ -133,7 +133,7 @@ function createWhatsAppController(deps) {
 
   const getTemplates = () => {
     const list = ensureDefaultTemplates(readJsonFile(templatesFile, []));
-    writeJsonFile(templatesFile, list);
+    if (!deps.guardedStartup) writeJsonFile(templatesFile, list);
     return list;
   };
 

@@ -4,7 +4,8 @@ const map = {
   active: theme.status.active,
   pending: theme.status.pending,
   danger: theme.status.danger,
-  info: theme.status.info
+  info: theme.status.info,
+  neutral: theme.status.neutral
 };
 
 export default function StatusBadge({ status = 'info', children }) {

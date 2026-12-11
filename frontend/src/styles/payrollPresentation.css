@@ -1,0 +1,34 @@
+.payroll-page > *,
+.payroll-page .portal-page-heading,
+.payroll-page .glass-table-frame,
+.payroll-dialog .crm-modal-surface-body {
+  min-width: 0;
+}
+
+.payroll-page .glass-tabs {
+  margin-top: var(--space-3, 12px);
+}
+
+.payroll-page :is(.glass-table-viewport, .glass-table-frame) {
+  max-width: 100%;
+}
+
+.payroll-page td {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.payroll-page, .payroll-dialog) :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  html[data-theme] body :is(.payroll-page, .payroll-dialog) :is(button, select, input, textarea):not([type="hidden"], [type="checkbox"], [type="radio"], [data-column-resize-handle]) {
+    min-height: 44px !important;
+    max-height: none !important;
+  }
+
+  :is(.payroll-page, .payroll-dialog) button:not([data-column-resize-handle]) {
+    min-width: 44px;
+  }
+}

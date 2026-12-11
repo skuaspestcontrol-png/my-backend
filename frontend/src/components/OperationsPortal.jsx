@@ -1,8 +1,10 @@
+import './OperationsPresentation.css';
 import React from 'react';
 import ModuleWorkspace from './ModuleWorkspace';
 
 export default function OperationsPortal() {
   return (
+    <section className="portal-operations portal-operations-overview">
     <ModuleWorkspace
       variant="glass"
       badge="Operations Portal"
@@ -29,5 +31,6 @@ export default function OperationsPortal() {
       sideTitle="Execution reliability"
       sideText="Strong daily planning and fast issue response are the core of consistent field service quality."
     />
+    </section>
   );
 }

@@ -9,7 +9,7 @@ const dark = { ...light, ...palette(css.slice(css.indexOf('html[data-theme="dark
 for (const [mode, colors] of Object.entries({ light, dark })) {
   test(`${mode} body, secondary text, actions and status badges meet normal-text contrast`, () => {
     for (const [fg,bg] of [[colors['--ui-text'],colors['--ui-card']],[colors['--ui-muted'],colors['--ui-card']],['#ffffff',colors['--ui-action']]]) assert.ok(brandingContrast(fg,bg)>=4.5, `${fg} on ${bg}`);
-    for (const status of ['active','pending','danger','info']) assert.ok(brandingContrast(colors[`--status-${status}-text`],colors[`--status-${status}-bg`])>=4.5,status);
+    for (const status of ['active','pending','danger','info','neutral']) assert.ok(brandingContrast(colors[`--status-${status}-text`],colors[`--status-${status}-bg`])>=4.5,status);
   });
 }
 test('portal width is fluid', () => {

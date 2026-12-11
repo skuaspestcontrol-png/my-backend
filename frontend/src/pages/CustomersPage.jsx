@@ -57,14 +57,14 @@ export default function CustomersPage() {
   }, [customers]);
 
   return (
-    <div className="crm-page crm-section">
+    <div className="crm-page crm-section sales-customer-page">
       <PageHeader
         title="Customers"
         subtitle="Manage customer records, status, and outstanding balances"
         action={<AppButton fullWidth iconLeft={<Plus size={18} />} style={{ maxWidth: 200 }}>Add Customer</AppButton>}
       />
 
-      <section className="crm-grid crm-grid-4">
+      <section className="portal-summary-grid">
         <DashboardStatCard title="Total Customers" value={String(summary.total)} icon={<Users size={18} />} />
         <DashboardStatCard title="Active Customers" value={String(summary.active)} icon={<UserCheck size={18} />} />
         <DashboardStatCard title="Residential" value={String(summary.residential)} icon={<Home size={18} />} />
@@ -73,7 +73,7 @@ export default function CustomersPage() {
 
       <AppCard className="crm-filter-card">
         <div style={{ display: 'grid', gap: 12 }}>
-          <SearchBar placeholder="Search by name, mobile, or city" />
+          <SearchBar aria-label="Search by name, mobile, or city" placeholder="Search by name, mobile, or city" />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <AppButton variant="secondary" size="sm">All</AppButton>
             <AppButton variant="outline" size="sm">Active</AppButton>

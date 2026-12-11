@@ -240,7 +240,7 @@ export default function SalesTeamPerformance() {
 
   return (
     <div
-      className="crm-page sales-performance-page sales-team-page"
+      className="crm-page sales-customer-page sales-performance-page sales-team-page"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -362,7 +362,7 @@ export default function SalesTeamPerformance() {
 
           <AppCard title="Team Performance Table" className="crm-table-card" style={{ width: '100%', minWidth: 0 }}>
             {rows.length ? (
-              <div className="table-scroll-x sales-team-table-scroll" style={{ ...tableWrapStyle, touchAction: 'pan-x' }}>
+              <div className="table-scroll-x sales-table-scroll sales-team-table-scroll" role="region" aria-label="Sales team records" tabIndex={0} style={{ ...tableWrapStyle, touchAction: 'auto' }}>
                 <table className="table-clean sales-team-performance-table sales-performance-table" style={tableStyle}>
                   <colgroup>
                     {teamColumns.map((column) => (

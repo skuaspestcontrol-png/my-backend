@@ -3,7 +3,7 @@ import { formatRupees } from '../utils/currencyDisplay';
 import AppCard from './ui/AppCard';
 import '../styles/glassContent.css';
 import * as GlassIcons from 'lucide-react';
-import { SummaryCardGrid } from './ui/PortalPrimitives';
+import { SummaryCardGrid, TableViewport, TablePagination } from './ui/PortalPrimitives';
 import DashboardStatCard from './ui/DashboardStatCard';
 import { PageHeaderTitle } from './ui/PageHeader';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -130,29 +130,6 @@ const paymentColumnBounds = {
   action: { min: 100, max: 150 }
 };
 
-const PAYMENT_RECEIVED_CACHE_KEY = 'payment_received_dashboard_cache_v1';
-
-const readPaymentReceivedCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(PAYMENT_RECEIVED_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergePaymentReceivedCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readPaymentReceivedCache() || {};
-    window.sessionStorage.setItem(PAYMENT_RECEIVED_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
 
 const normalizePayments = (paymentsRaw, invoicesRaw) => {
   const invoices = Array.isArray(invoicesRaw) ? invoicesRaw : [];
@@ -225,11 +202,10 @@ const normalizePayments = (paymentsRaw, invoicesRaw) => {
 };
 
 export default function PaymentReceivedDashboard() {
-  const [cachedDashboard] = useState(() => readPaymentReceivedCache());
-  const [payments, setPayments] = useState(() => Array.isArray(cachedDashboard?.payments) ? cachedDashboard.payments : []);
-  const [invoices, setInvoices] = useState(() => Array.isArray(cachedDashboard?.invoices) ? cachedDashboard.invoices : []);
+  const [payments, setPayments] = useState([]);
+  const [invoices, setInvoices] = useState([]);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [status, setStatus] = useState(() => (cachedDashboard ? 'Live payment data' : 'Loading payments...'));
+  const [status, setStatus] = useState('Loading payments...');
   const [page, setPage] = useState(1);
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
   const loadRequestRef = useRef(null);
@@ -240,16 +216,18 @@ export default function PaymentReceivedDashboard() {
       try {
         if (!options.silent) setStatus('Loading payments...');
         const [paymentsRes, invoicesRes] = await Promise.all([
-          axios.get(`${API_BASE_URL}/api/payment-received`).catch(async () => axios.get(`${API_BASE_URL}/api/payments`)),
+          axios.get(`${API_BASE_URL}/api/payment-received`).catch((error) => {
+            if ([401, 403].includes(error.response?.status) || axios.isCancel(error)) throw error;
+            return axios.get(`${API_BASE_URL}/api/payments`);
+          }),
           axios.get(`${API_BASE_URL}/api/invoices`)
         ]);
         const nextPayments = Array.isArray(paymentsRes.data) ? paymentsRes.data : [];
         const nextInvoices = Array.isArray(invoicesRes.data) ? invoicesRes.data : [];
         setPayments(nextPayments);
         setInvoices(nextInvoices);
-        mergePaymentReceivedCache({ payments: nextPayments, invoices: nextInvoices });
       } catch (error) {
-        if (!options.silent && !cachedDashboard) {
+        if (!options.silent) {
           setStatus('Could not load payment data right now.');
           setPayments([]);
           setInvoices([]);
@@ -274,15 +252,15 @@ export default function PaymentReceivedDashboard() {
   useEffect(() => {
     const load = async () => {
       try {
-        await loadPaymentsData({ silent: Boolean(cachedDashboard) });
+        await loadPaymentsData({});
         setStatus('Live payment data');
       } catch (error) {
         console.error('Payment received load failed', error);
-        if (!cachedDashboard) setStatus('Could not load payment data right now.');
+        setStatus('Could not load payment data right now.');
       }
     };
     load();
-  }, [cachedDashboard]);
+  }, []);
 
   useAutoRefresh(async () => {
     await loadPaymentsData({ silent: true });
@@ -402,15 +380,15 @@ export default function PaymentReceivedDashboard() {
   };
 
   return (
-    <section className="payment-received-page glass-content glass-sales-content" style={shell.page}>
-      <div className="portal-page-toolbar glass-header"><PageHeaderTitle title="Payment Received Dashboard" subtitle={status} icon={GlassIcons.WalletCards} /></div>
+    <section className="payment-received-page sales-customer-page glass-content glass-sales-content" style={shell.page}>
+      <div className="portal-page-toolbar glass-header"><PageHeaderTitle title="Payment Received Dashboard" subtitle={<span role="status">{status}</span>} icon={GlassIcons.WalletCards} /></div>
       <SummaryCardGrid className="glass-summary-grid">
         <DashboardStatCard variant="glass" title="Total Received" value={formatINR(summary.totalReceived)} icon={<GlassIcons.WalletCards size={22} />} tone="var(--ui-link)" />
         <DashboardStatCard variant="glass" title="Payment Entries" value={summary.totalEntries} icon={<GlassIcons.ListOrdered size={22} />} tone="var(--ui-link)" />
         <DashboardStatCard variant="glass" title="Unpaid Invoices" value={summary.unpaidInvoices} icon={<GlassIcons.Clock size={22} />} tone="var(--ui-link)" />
       </SummaryCardGrid>
       <AppCard className="glass-surface glass-register-panel" bodyStyle={{ padding: 0 }} title="Recent Payments">
-        <div className="responsive-table glass-register-scroll">
+        <TableViewport label="Payment records" className="responsive-table glass-register-scroll">
           <table className="portal-data-table" style={tableStyle}>
             <colgroup>{paymentColumns.map((key) => <col key={key} style={{ width: `${getColumnWidth(key) || paymentColumnWidths[key] || 100}px` }} />)}</colgroup>
             <thead>
@@ -461,11 +439,11 @@ export default function PaymentReceivedDashboard() {
                     <td style={cellStyle('date')}>{formatDate(row.date)}</td>
                     <td style={cellStyle('invoice')}>{row.invoiceNo}</td>
                     <td style={cellStyle('customer')} title={row.customerName}>
-                      <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.customerName}</div>
+                      <div className="crm-cell-wrap">{row.customerName}</div>
                     </td>
                     <td style={cellStyle('mode', 'center')}>{row.mode}</td>
                     <td style={cellStyle('depositTo', 'center')}>{row.depositTo || '-'}</td>
-                    <td style={{ ...cellStyle('amount', 'center'), fontWeight: 800, color: '#111827' }}>{formatINR(row.amount)}</td>
+                    <td style={{ ...cellStyle('amount', 'center'), fontWeight: 800, color: 'var(--ui-text)' }} className="sales-money-cell">{formatINR(row.amount)}</td>
                     <td style={cellStyle('action', 'center')}>
                       <button type="button" style={shell.actionButton} onClick={() => deletePayment(row.id)}>
                         Delete
@@ -476,8 +454,8 @@ export default function PaymentReceivedDashboard() {
               )}
             </tbody>
           </table>
-        </div>
-        <div className="portal-table-pagination" style={paginationStyle}>
+        </TableViewport>
+        <TablePagination style={paginationStyle}>
           <div style={shell.paginationInfo}>{paginationText}</div>
           <div style={paginationActionsStyle}>
             <button
@@ -501,7 +479,7 @@ export default function PaymentReceivedDashboard() {
               <ChevronRight size={16} />
             </button>
           </div>
-        </div>
+        </TablePagination>
       </AppCard>
     </section>
   );

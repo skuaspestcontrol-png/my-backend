@@ -1,0 +1,119 @@
+.portal-operations {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4, 16px);
+  color: var(--text-primary);
+}
+
+.portal-operations .portal-page-heading {
+  min-width: 0;
+}
+
+.portal-operations .portal-page-heading h1,
+.portal-operations-panel h2,
+.portal-operations-panel h3 {
+  overflow-wrap: anywhere;
+}
+
+.portal-operations-panel {
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--surface-card) !important;
+  border: 1px solid var(--border-soft) !important;
+  border-radius: var(--radius-lg, 14px) !important;
+}
+
+.portal-operations-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3, 12px);
+}
+
+.portal-operations-filters {
+  display: grid;
+  gap: var(--space-2, 8px);
+  padding: var(--space-3, 12px);
+}
+
+.portal-operations-filter[aria-pressed="false"],
+.portal-operations-search {
+  background: var(--surface-card) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-soft) !important;
+}
+
+.portal-operations-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.portal-operations :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--ui-link);
+  outline-offset: 2px;
+}
+
+.portal-operations .glass-workspace-actions a {
+  min-height: 44px;
+}
+
+.portal-operations-tracking-toolbar {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .portal-operations-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .portal-operations-filters :is(button, input),
+  .portal-operations-tracking-toolbar :is(button, select, label),
+  .portal-operations-assignment :is(button, select, input:not([type="checkbox"])),
+  .portal-operations-jobs button,
+  .portal-operations-complaints :is(button, select, input:not([type="checkbox"])) {
+    min-height: 44px !important;
+  }
+
+  .portal-operations-complaints-table {
+    overflow-x: auto !important;
+  }
+
+  .portal-operations-complaints-table table {
+    min-width: 720px !important;
+  }
+
+  .portal-operations-assignment :is(select, input:not([type="checkbox"])) {
+    max-height: none !important;
+  }
+
+  .portal-operations :is(button, select) {
+    min-width: 44px;
+  }
+
+  .portal-operations-tracking-toolbar {
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .portal-operations-jobs .technician-workflow-steps {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .portal-operations-jobs :is(.technician-workflow-steps, .portal-operations-panel) button {
+    min-block-size: var(--portal-touch-target);
+  }
+
+  .portal-operations-jobs .technician-workflow-steps button {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 767px) {
+  html[data-theme] body .portal-design-system .main-content .portal-operations-tracking
+    .portal-operations-tracking-toolbar :is(input, select, button) {
+    min-block-size: var(--portal-touch-target) !important;
+  }
+}

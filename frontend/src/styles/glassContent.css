@@ -307,7 +307,7 @@ html[data-theme][data-branding] body .glass-refined-dialog :is(input,select,text
 .glass-refined :focus-visible, .glass-refined-dialog :focus-visible { outline: 2px solid var(--ui-link); outline-offset: 2px; }
 .glass-refined .glass-table-viewport:focus-visible { outline-offset: -2px; }
 @media (max-width: 600px) {
-  .glass-refined { --glass-gap: 12px; --glass-type-body: 13px; --glass-field-height: 40px; --glass-pager-size: 40px; }
+  .glass-refined { --glass-gap: 12px; --glass-type-body: 13px; --glass-field-height: var(--portal-touch-target, 44px); --glass-pager-size: var(--portal-touch-target, 44px); }
   .glass-refined .glass-summary-layout { min-height: 58px; gap: 8px; }
   .glass-refined .glass-summary-icon { width: 32px; height: 36px; flex-basis: 32px; }
   .glass-refined .glass-summary-card .crm-card-body { padding: 12px !important; }
@@ -408,3 +408,28 @@ html[data-theme][data-branding] body .portal-design-system .main-content .glass-
 .glass-refined .glass-overview-chart-dock { margin-top: 10px; padding: 10px; border: 1px solid var(--glass-fine-border); border-radius: 9px; background: var(--ui-elevated); color: var(--ui-text); font-size: 13px; min-height: 42px; box-sizing: border-box; }.glass-overview-chart-dock p { margin: 0; color: var(--ui-muted); font-size: 12px; line-height: 1.5; }.glass-overview-chart-dock dl { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 8px 0 0; }.glass-overview-chart-dock dt { color: var(--ui-muted); font-size: 12px; }.glass-overview-chart-dock dd { margin: 3px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 html[data-theme][data-branding] body .portal-design-system .main-content .glass-content.glass-refined.glass-workspace .glass-header .glass-workspace-badge { color: var(--ui-link) !important; -webkit-text-fill-color: currentColor !important; }
 @media (max-width: 600px) { .glass-refined .glass-workspace-focus .crm-card-body { grid-template-columns: minmax(0,1fr) auto; align-items: center; }.glass-workspace-focus strong { font-size: 18px; } }
+
+@media (max-width: 767px) {
+  html[data-theme][data-branding] body .portal-design-system .main-content
+    .glass-refined .glass-tabs > button {
+    min-block-size: var(--portal-touch-target) !important;
+  }
+
+  html[data-theme][data-branding] body .portal-design-system .main-content
+    .sales-customer-page :is(.glass-columns-trigger, .sales-record-link, .crm-action-chip),
+  html[data-theme][data-branding] body .portal-design-system .main-content
+    .sales-customer-page .glass-table-viewport td button:not([data-column-resize-handle]) {
+    min-block-size: var(--portal-touch-target) !important;
+    min-inline-size: var(--portal-touch-target) !important;
+  }
+
+  .contract-register-sort select {
+    min-block-size: var(--portal-touch-target) !important;
+  }
+
+  .contract-register-viewport .contract-customer-name[role="button"] {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--portal-touch-target);
+  }
+}

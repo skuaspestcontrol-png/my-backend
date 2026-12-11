@@ -1,61 +1,206 @@
 import axios from 'axios';
 
-let portalUserSnapshot = null;
-let portalUserValidatedAt = 0;
-const PORTAL_USER_AUTH_CACHE_MS = 60 * 1000;
+const MAX_VERIFICATION_AGE = 60000;
+const SIGNAL_KEY = 'skuas_portal_session_event_v1';
+const listeners = new Set();
+let state = { status: 'idle', session: null };
+let revision = 0;
+let validatedAt = 0;
+let verification = null;
+let expiryTimer;
+let seenSignal = '';
+let sessionChannel;
+let lifecycleInstalled = false;
+let pageSuspended = false;
 
-const normalizePortalUser = (user = null) => {
-  if (!user || typeof user !== 'object') return null;
-  const id = String(user.id || user.employeeId || user.userId || user.sub || '').trim();
-  const employeeId = String(user.employeeId || id || '').trim();
-  const employeeCode = String(user.employeeCode || '').trim();
-  const role = String(user.role || 'Employee').trim() || 'Employee';
-  const name = String(user.name || user.userName || user.employeeName || 'User').trim() || 'User';
-  const type = String(user.type || 'employee').trim() || 'employee';
-  return { id, employeeId, employeeCode, role, name, type };
+export const getPortalState = () => state;
+export const getPortalRevision = () => revision;
+export const getPortalSession = () => state.session;
+export const getPortalUser = () => state.session?.user ?? null;
+export const getPortalUserRole = () => getPortalUser()?.role ?? '';
+export const getPortalUserName = () => getPortalUser()?.name ?? '';
+export const getPortalUserId = () => getPortalUser()?.employeeId ?? '';
+export const buildPortalAuthHeaders = () => ({});
+export const getCalendarAccess = getPortalSession;
+
+export const subscribePortalSession = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+export const subscribeCalendarAccess = subscribePortalSession;
+
+const publish = (status, session = null) => {
+  if (status === state.status && session === state.session) return;
+  state = { status, session };
+  listeners.forEach((listener) => listener());
 };
 
-export const setPortalUser = (user) => {
-  portalUserSnapshot = normalizePortalUser(user);
-  portalUserValidatedAt = portalUserSnapshot ? Date.now() : 0;
-  return portalUserSnapshot;
-};
-
-export const clearPortalUser = () => {
-  portalUserSnapshot = null;
-  portalUserValidatedAt = 0;
-};
-
-export const getPortalUser = () => portalUserSnapshot;
-
-export const getPortalUserRole = () => String(portalUserSnapshot?.role || '').trim();
-
-export const getPortalUserName = () => String(portalUserSnapshot?.name || '').trim();
-
-export const getPortalUserId = () => String(portalUserSnapshot?.employeeId || portalUserSnapshot?.id || '').trim();
-
-export const buildPortalAuthHeaders = (user = portalUserSnapshot) => {
-  void user;
-  return {};
-};
-
-export const fetchPortalUser = async (apiBaseUrl = '', options = {}) => {
-  const maxAgeMs = Number(options?.maxAgeMs ?? PORTAL_USER_AUTH_CACHE_MS);
-  if (
-    portalUserSnapshot &&
-    maxAgeMs > 0 &&
-    Date.now() - portalUserValidatedAt < maxAgeMs
-  ) {
-    return portalUserSnapshot;
+const removeLegacyCalendarCache = () => {
+  try {
+    globalThis.sessionStorage?.removeItem('service_calendar_cache_v1');
+  } catch {
+    // Calendar never reads this key.
   }
-  const baseUrl = String(apiBaseUrl || '').trim();
-  const url = `${baseUrl}/api/auth/me`;
-  const response = await axios.get(url, { withCredentials: true, timeout: 10000 });
-  return setPortalUser(response?.data?.user || null);
+};
+removeLegacyCalendarCache();
+
+const normalize = (source) => {
+  const id = String(source?.id || source?.employeeId || source?.userId || source?.sub || '').trim();
+  const role = typeof source?.role === 'string' ? source.role.trim() : '';
+  if (!id || !role) return null;
+  return {
+    id,
+    employeeId: String(source.employeeId || id).trim(),
+    employeeCode: String(source.employeeCode || '').trim(),
+    role,
+    name: String(source.name || source.userName || source.employeeName || 'User').trim() || 'User',
+    type: String(source.type || 'employee').trim() || 'employee',
+    sessionVersion: source.sessionVersion ?? null
+  };
+};
+
+const retire = () => {
+  revision += 1;
+  validatedAt = 0;
+  clearTimeout(expiryTimer);
+  verification?.controller.abort();
+  verification = null;
+  state.session?.controller.abort();
+};
+
+const reset = (status) => {
+  retire();
+  removeLegacyCalendarCache();
+  publish(status);
+};
+
+export const clearPortalUser = () => reset('anonymous');
+
+const accept = (raw, newSession = false) => {
+  const user = normalize(raw);
+  if (!user) {
+    clearPortalUser();
+    return null;
+  }
+  const identity = JSON.stringify([user.id, user.employeeId, user.employeeCode, user.role, user.type, user.sessionVersion]);
+  const issuedAt = Number(raw.iat) || 0;
+  let session = state.session;
+  if (newSession || identity !== session?.identity || (issuedAt && session.issuedAt && issuedAt !== session.issuedAt)) {
+    // This also fences async responses that a transport cannot cancel.
+    retire();
+    session = { id: revision, identity, issuedAt, user, controller: new AbortController() };
+  } else if (issuedAt) {
+    session.issuedAt = issuedAt;
+  }
+  validatedAt = Date.now();
+  clearTimeout(expiryTimer);
+  const expiry = Number(raw.exp);
+  if (expiry > 0) {
+    const remaining = expiry - validatedAt;
+    if (remaining <= 0) {
+      clearPortalUser();
+      return null;
+    }
+    expiryTimer = setTimeout(() => {
+      if (state.session === session) clearPortalUser();
+    }, Math.min(remaining, 2147483647));
+  }
+  publish('authenticated', session);
+  return session.user;
+};
+
+const sendSignal = (kind) => {
+  if (typeof window === 'undefined') return;
+  const signal = `${kind}:${Date.now()}:${Math.random().toFixed(16)}`;
+  seenSignal = signal;
+  try {
+    window.localStorage.setItem(SIGNAL_KEY, signal);
+  } catch {
+    sessionChannel?.postMessage(signal);
+  }
+};
+
+const receiveSignal = (signal) => {
+  if (typeof signal !== 'string' || signal === seenSignal || !/^(login|logout):[0-9]+:[0-9.]+$/.test(signal)) return;
+  seenSignal = signal;
+  reset(signal.startsWith('logout:') ? 'anonymous' : pageSuspended ? 'suspended' : 'idle');
+};
+
+const readSignal = () => {
+  try {
+    return window.localStorage.getItem(SIGNAL_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setPortalUser = (user, expectedRevision = revision) => {
+  if (expectedRevision !== revision) return null;
+  const accepted = accept(user, true);
+  if (accepted) sendSignal('login');
+  return accepted;
+};
+
+export const fetchPortalUser = (apiBaseUrl = '', { maxAgeMs = MAX_VERIFICATION_AGE } = {}) => {
+  if (state.status === 'anonymous' || state.status === 'suspended') return Promise.resolve(null);
+  if (verification) return verification.promise;
+  if (state.session && maxAgeMs > 0 && Date.now() - validatedAt < maxAgeMs) {
+    return Promise.resolve(state.session.user);
+  }
+  const token = revision;
+  const controller = new AbortController();
+  const request = { controller, promise: null };
+  verification = request;
+  publish('checking', state.session);
+  const url = `${String(apiBaseUrl || '').trim()}/api/auth/me`;
+  request.promise = axios.get(url, {
+    withCredentials: true,
+    timeout: 10000,
+    adapter: 'fetch',
+    fetchOptions: { cache: 'no-store' },
+    signal: controller.signal
+  }).then(({ data }) => {
+    if (token !== revision) return null;
+    verification = null;
+    return accept(data?.user);
+  }).catch(() => {
+    if (token === revision) clearPortalUser();
+    return null;
+  });
+  return request.promise;
 };
 
 export const logoutPortalUser = async (apiBaseUrl = '') => {
+  clearPortalUser();
+  sendSignal('logout');
   const baseUrl = String(apiBaseUrl || '').trim();
   await axios.post(`${baseUrl}/api/auth/logout`, {}, { withCredentials: true });
-  clearPortalUser();
 };
+
+export function installPortalSessionSignals() {
+  if (lifecycleInstalled || typeof window === 'undefined') return;
+  lifecycleInstalled = true;
+  receiveSignal(readSignal());
+  window.addEventListener('storage', (event) => {
+    if (event.key === SIGNAL_KEY && event.newValue === readSignal()) receiveSignal(event.newValue);
+  });
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      sessionChannel = new BroadcastChannel(SIGNAL_KEY);
+      sessionChannel.onmessage = (event) => receiveSignal(event.data);
+    } catch {
+      // The storage-event path remains available.
+    }
+  }
+}
+
+export function suspendPortalSession() {
+  pageSuspended = true;
+  if (state.status !== 'anonymous') reset('suspended');
+}
+
+export function resumePortalSession() {
+  pageSuspended = false;
+  receiveSignal(readSignal());
+  if (state.status === 'suspended') publish('idle');
+}

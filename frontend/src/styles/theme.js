@@ -40,7 +40,8 @@ export const theme = {
     active: { bg: 'var(--status-active-bg)', fg: 'var(--status-active-text)' },
     pending: { bg: 'var(--status-pending-bg)', fg: 'var(--status-pending-text)' },
     danger: { bg: 'var(--status-danger-bg)', fg: 'var(--status-danger-text)' },
-    info: { bg: 'var(--status-info-bg)', fg: 'var(--status-info-text)' }
+    info: { bg: 'var(--status-info-bg)', fg: 'var(--status-info-text)' },
+    neutral: { bg: 'var(--status-neutral-bg)', fg: 'var(--status-neutral-text)' }
   }
 };
 

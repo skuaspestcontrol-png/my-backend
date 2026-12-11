@@ -26,7 +26,7 @@ const createController = (deps) => {
   const presetsFile = path.join(dataDir, 'whatsapp_marketing_audience_presets.json');
   const logsFile = path.join(dataDir, 'whatsapp_message_logs.json');
   const locksDir = path.join(dataDir, '.whatsapp-marketing-locks');
-  fs.mkdirSync(locksDir, { recursive: true });
+  if (!deps.guardedStartup) fs.mkdirSync(locksDir, { recursive: true });
   const activeWorkers = new Set();
   const write = (file, value) => {
     fs.writeFileSync(file, JSON.stringify(value, null, 2));
@@ -100,6 +100,7 @@ const createController = (deps) => {
     write(logsFile, logs);
   };
   const acquireLock = (id) => {
+    if (deps.guardedStartup) fs.mkdirSync(locksDir, { recursive: true });
     const lockPath = path.join(locksDir, `${crypto.createHash('sha256').update(String(id)).digest('hex')}.lock`);
     try { const handle = fs.openSync(lockPath, 'wx'); fs.writeSync(handle, `${process.pid}:${Date.now()}`); fs.closeSync(handle); return lockPath; } catch (_error) {
       try { const stat = fs.statSync(lockPath); if (Date.now() - stat.mtimeMs > Math.max(BATCH_DELAY_MS * 3, 120000)) fs.unlinkSync(lockPath); } catch (_ignored) {}
@@ -148,6 +149,9 @@ const createController = (deps) => {
     }));
     const scheduled = Boolean(text(body.scheduleAt));
     const campaignStatus = normalizeStatus(body.status, scheduled ? 'scheduled' : 'draft');
+    if (deps.guardedStartup && !deps.deferScheduler && campaignStatus === 'scheduled') {
+      return res.status(409).json({ error: 'Scheduled WhatsApp campaigns are suspended in guarded mode.' });
+    }
     const campaign = { id: `WMK-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, campaignName: text(body.campaignName), campaignType: text(body.campaignType), audienceLabel: text(body.audienceLabel) || 'Smart Audience', templateId: text(body.templateId), templateName: text(body.templateName), message: text(body.message), attachmentUrl: text(body.attachmentUrl), attachmentName: text(body.attachmentName), scheduleAt: text(body.scheduleAt), senderStatus: campaignStatus === 'running' ? 'Running' : scheduled ? 'Scheduled' : 'Ready', notes: text(body.notes), filters, audienceStats: resolved.stats, selectedCustomerIds: list(body.selectedCustomerIds).map(text).filter(Boolean), recipients, status: campaignStatus, createdBy: text(req.portalUser?.name || req.portalUser?.email || body.createdBy || 'System'), createdAt: nowIso(), updatedAt: nowIso(), startedAt: '', completedAt: '', pausedAt: '', cancelledAt: '' };
     const rows = campaigns(); rows.unshift(campaign); write(campaignsFile, rows); if (campaign.status === 'running') processCampaign(campaign.id).catch((error) => console.error('WhatsApp campaign failed:', error.message)); res.status(201).json(decorate(campaign));
   };

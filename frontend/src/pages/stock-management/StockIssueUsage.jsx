@@ -1,3 +1,4 @@
+import '../../styles/inventoryPresentation.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, RefreshCcw, RotateCcw, Send } from 'lucide-react';
 import AppButton from '../../components/ui/AppButton';
@@ -6,26 +7,16 @@ import AppInput from '../../components/ui/AppInput';
 import AppSelect from '../../components/ui/AppSelect';
 import AppTextarea from '../../components/ui/AppTextarea';
 import EmptyState from '../../components/ui/EmptyState';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import { ErrorState, LoadingState, TableViewport, TabBar } from '../../components/ui/PortalPrimitives';
 import PageHeader from '../../components/ui/PageHeader';
 import useColumnResize from '../../components/table/useColumnResize';
 import { apiGet, apiPost, number, safeRows } from './stockApi';
 
 const today = new Date().toISOString().slice(0, 10);
 
-const tabStyle = (active) => ({
-  border: `1px solid ${active ? 'var(--color-primary)' : 'var(--color-border)'}`,
-  background: active ? 'var(--color-primary)' : '#fff',
-  color: active ? '#fff' : '#111827',
-  borderRadius: 12,
-  padding: '10px 14px',
-  fontWeight: 700,
-  cursor: 'pointer'
-});
-
 const tableStyle = { width: '100%', borderCollapse: 'collapse' };
 const cellStyle = { padding: '10px 12px', borderBottom: '1px solid var(--color-border)', fontSize: 13, verticalAlign: 'top' };
-const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#6B7280', whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
+const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--table-header-text)', whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
 
 const balanceColumns = [
   { key: 'technician', label: 'Technician' },
@@ -343,31 +334,32 @@ export default function StockIssueUsage() {
   );
 
   return (
-    <div className="crm-page crm-section stock-management-page" style={{ display: 'grid', gap: 16 }}>
+    <div className="crm-page crm-section stock-management-page inventory-presentation" style={{ display: 'grid', gap: 16 }}>
       <PageHeader
+        variant="glass" kind="stock"
         title="Issue & Usage"
         subtitle="Issue items to technicians, record site usage, and capture returns or wastage."
         action={viewportWidth > 768 ? <AppButton variant="outline" iconLeft={<RefreshCcw size={16} />} onClick={load} loading={loading}>Refresh</AppButton> : null}
       />
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" onClick={() => setActiveTab('issue')} style={tabStyle(activeTab === 'issue')}>Issue to Technician</button>
-        <button type="button" onClick={() => setActiveTab('usage')} style={tabStyle(activeTab === 'usage')}>Usage at Site</button>
-        <button type="button" onClick={() => setActiveTab('movement')} style={tabStyle(activeTab === 'movement')}>Return / Wastage</button>
-      </div>
+      <TabBar role="group" aria-label="Stock activity" revealFocusedTab>
+        <button type="button" aria-pressed={activeTab === 'issue'} className={activeTab === 'issue' ? 'is-active' : undefined} onClick={() => setActiveTab('issue')}>Issue to Technician</button>
+        <button type="button" aria-pressed={activeTab === 'usage'} className={activeTab === 'usage' ? 'is-active' : undefined} onClick={() => setActiveTab('usage')}>Usage at Site</button>
+        <button type="button" aria-pressed={activeTab === 'movement'} className={activeTab === 'movement' ? 'is-active' : undefined} onClick={() => setActiveTab('movement')}>Return / Wastage</button>
+      </TabBar>
 
-      {error ? <AppCard><EmptyState title="Stock movement error" message={error} /></AppCard> : null}
+      {error ? <AppCard><ErrorState message={error} /></AppCard> : null}
 
       <AppCard title={activeTab === 'issue' ? 'Issue to Technician' : activeTab === 'usage' ? 'Usage at Site' : 'Return / Wastage'} className="crm-filter-card crm-form-surface">
         {loading ? (
-          <div style={{ display: 'grid', placeItems: 'center', minHeight: 180 }}><LoadingSpinner size={26} /></div>
+          <LoadingState message="Loading stock movements…" />
         ) : activeTab === 'issue' ? renderIssue() : activeTab === 'usage' ? renderUsage() : renderMovement()}
       </AppCard>
 
       <AppCard title="Technician Stock Balances" className="crm-table-card">
         {balances.length ? (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={balanceTableStyle}>
+          <TableViewport label="Technician stock balances">
+            <table className="portal-data-table" style={balanceTableStyle}>
               <colgroup>
                 {balanceColumns.map((column) => (
                   <col key={column.key} style={{ width: `${getColumnWidth(column.key)}px` }} />
@@ -390,7 +382,7 @@ export default function StockIssueUsage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableViewport>
         ) : (
           <EmptyState title="No technician balances yet" message="Balances will appear after stock is issued or used." />
         )}

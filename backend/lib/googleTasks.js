@@ -260,6 +260,7 @@ const buildOAuthClient = () => {
 };
 
 const ensureGoogleIntegrationTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS google_integrations (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -277,6 +278,7 @@ const ensureGoogleIntegrationTable = async (conn) => {
 };
 
 const ensureJobsGoogleColumns = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   try {
     await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS google_task_id VARCHAR(255) NULL');
     await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS google_calendar_event_id VARCHAR(255) NULL');

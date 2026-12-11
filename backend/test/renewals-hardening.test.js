@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
 const renewalDashboardSource = fs.readFileSync(path.join(__dirname, '../../frontend/src/components/RenewalDashboard.jsx'), 'utf8');
@@ -75,8 +76,25 @@ test('renewal readers preserve historical Renewed records and V3 tabs', () => {
   assert.match(source, /if \(normalized === 'DONE' \|\| normalized === 'RENEWED'\) return 'RENEWED'/);
   assert.match(source, /if \(normalized === 'DECLINED' \|\| normalized === 'LOST'\) return 'DECLINED'/);
   assert.match(publicRowBlock, /status: outcome === 'WON' \? 'Renewed' : outcome === 'LOST' \? 'Declined'/);
-  assert.match(visibleRowsBlock, /activeTab === 'Renewed'[\s\S]+row\.status === 'Renewed'/);
-  assert.match(visibleRowsBlock, /activeTab === 'Declined'[\s\S]+row\.status === 'Declined'/);
+  assert.match(visibleRowsBlock, /activeTab === 'Won'.*onlyContracts\(row\) && isWonRenewal\(row\)/);
+  assert.match(visibleRowsBlock, /activeTab === 'Lost'.*onlyContracts\(row\) && isLostRenewal\(row\)/);
+  const predicates = renewalDashboardSource.slice(
+    renewalDashboardSource.indexOf('const rowStatusText'),
+    renewalDashboardSource.indexOf('const canEditRenewalStatus')
+  );
+  const check = vm.runInNewContext(predicates + '\n({ isWonRenewal, isLostRenewal, isPendingRenewal })');
+  assert.equal(check.isWonRenewal({ status: 'Renewed', renewalOutcome: 'WON' }), true);
+  assert.equal(check.isLostRenewal({ status: 'Declined', renewalOutcome: 'LOST' }), true);
+  for (const status of ['Renewed', 'Done', 'Declined']) {
+    assert.equal(check.isPendingRenewal({ status, renewalOutcome: 'PENDING' }), true);
+    assert.equal(check.isPendingRenewal({ status }), true);
+  }
+  const readers = source.slice(source.indexOf('const normalizeRenewalOutcome'), source.indexOf('const deriveRenewalTiming'));
+  const derive = vm.runInNewContext(readers + '\nderiveRenewalOutcome', { renewalOutcomes: new Set(['PENDING','WON','LOST']) });
+  assert.equal(derive({ renewal_status: 'RENEWED' }), 'PENDING');
+  assert.equal(derive({ renewal_status: 'DECLINED', renewal_outcome: 'PENDING' }), 'PENDING');
+  assert.equal(derive({ renewal_status: 'DUE', renewal_outcome: 'WON' }), 'WON');
+  assert.equal(derive({ renewal_status: 'RENEWED', renewal_outcome: 'LOST' }), 'LOST');
 });
 
 test('renewal dashboard reporting remains outcome-based without double counting', () => {
@@ -97,15 +115,91 @@ test('renewal dashboard reporting remains outcome-based without double counting'
 
 test('renewal edit preserves legacy status compatibility and keeps won/lost in outcome actions', () => {
   const block = routeBlock('post', '/api/renewals/:id/edit');
-  const statusListMatch = renewalDashboardSource.match(/const statuses = \[([^\]]+)\]/);
+  const statusListMatch = renewalDashboardSource.match(/const editableStatuses = \[([^\]]+)\]/);
   assert.ok(statusListMatch, 'renewal filter status list not found');
 
   assert.match(source, /const renewalLegacyEditableStatuses/);
   assert.match(source, /const renewalLegacyStatusForEdit/);
   assert.match(block, /renewalLegacyStatusForEdit/);
   assert.match(block, /Use Mark as Won\/Lost actions for renewal outcome changes/);
-  assert.doesNotMatch(statusListMatch[1], /Won/);
-  assert.doesNotMatch(statusListMatch[1], /Lost/);
+  assert.doesNotMatch(statusListMatch[1], /Won|Lost|Renewed|Declined|Done/i);
+  assert.match(renewalDashboardSource, /status: canEditRenewalStatus\(row\) \? form.status : undefined/);
+  assert.match(block, /FOR UPDATE/);
+  assert.doesNotMatch(block, /renewal_outcome\s*=/i);
+});
+
+test('general edit protects outcomes and closed status under the renewal row lock', async () => {
+  const helperStart = source.indexOf('const renewalStatusesNew');
+  const helpers = source.slice(helperStart, source.indexOf('const deriveRenewalTiming', helperStart));
+  const labels = source.slice(source.indexOf('const renewalUiStatus'), source.indexOf('const deriveRenewalDuration'));
+  let handler;
+  let stored;
+  let denied;
+  let failWrite;
+  let accessChecks;
+  const events = [];
+  const fakeConnection = {
+    async beginTransaction() { events.push('begin'); },
+    async query(sql, values) {
+      if (/^SELECT/.test(sql)) {
+        assert.match(sql, /FOR UPDATE/);
+        events.push('locked');
+        return [[stored]];
+      }
+      assert.doesNotMatch(sql, /renewal_outcome|invoice|audit_log/i);
+      events.push({ status: values[3], renewalStatus: values[5], amount: values[2] });
+      if (failWrite) throw new Error('Synthetic write failure');
+    },
+    async commit() { events.push('commit'); },
+    async rollback() { events.push('rollback'); }
+  };
+  vm.runInNewContext(helpers + labels + routeBlock('post', '/api/renewals/:id/edit'), {
+    app: { post: (_path, fn) => { handler = fn; } },
+    canUseMysql: () => true,
+    findRenewalRow: async () => ({ renewalId: 'synthetic' }),
+    renewalPublicRow: () => ({ renewalId: 'synthetic', proposedAmount: 100 }),
+    toNumber: (amount, fallback) => amount === undefined ? fallback : Number(amount),
+    parseDateOnly: () => null,
+    requireRenewalRecordAccess: (_req, res) => {
+      accessChecks += 1;
+      if (accessChecks !== denied) return true;
+      res.status(403).json({});
+      return false;
+    },
+    withMysqlConnection: fn => fn(fakeConnection),
+    console: { error() {} }
+  });
+  async function edit(row, body, options = {}) {
+    stored = row;
+    denied = options.denyAt;
+    failWrite = options.failWrite;
+    accessChecks = 0;
+    events.length = 0;
+    const res = { code: 200, status(code) { this.code = code; return this; }, json() { return this; } };
+    await handler({ params: { id: 'synthetic' }, body }, res);
+    return res.code;
+  }
+  const pending = { status: 'Due', renewal_status: 'DUE', renewal_outcome: 'PENDING' };
+  const closed = { status: 'Done', renewal_status: 'RENEWED', renewal_outcome: 'WON' };
+  const conflict = { status: 'Declined', renewal_status: null, renewal_outcome: 'PENDING' };
+  for (const status of ['Won', 'Lost', 'Renewed', 'Declined', 'Done']) {
+    assert.equal(await edit(pending, { status }), 400);
+    assert.deepEqual(events, ['begin', 'locked', 'rollback']);
+  }
+  assert.equal(await edit(closed, { status: 'Overdue' }), 400);
+  assert.equal(await edit(closed, { status: 'Renewed', proposedAmount: 108 }), 200);
+  assert.deepEqual(events.at(2), { status: 'Done', renewalStatus: 'RENEWED', amount: 108 });
+  assert.equal(await edit(conflict, { proposedAmount: 115 }), 200);
+  assert.deepEqual(events.at(2), { status: 'Declined', renewalStatus: null, amount: 115 });
+  assert.equal(await edit(pending, { status: 'Follow-up', renewalOutcome: 'WON' }), 200);
+  assert.deepEqual(events.at(2), { status: 'Follow-up', renewalStatus: 'FOLLOW_UP', amount: 100 });
+  assert.equal(events.at(-1), 'commit');
+  assert.equal(await edit(pending, {}, { denyAt: 1 }), 403);
+  assert.deepEqual(events, []);
+  assert.equal(await edit(pending, {}, { denyAt: 2 }), 403);
+  assert.deepEqual(events, ['begin', 'locked', 'rollback']);
+  assert.equal(await edit(pending, {}, { failWrite: true }), 500);
+  assert.equal(events.at(-1), 'rollback');
 });
 
 test('renewal summary returns filtered and global reporting buckets', () => {

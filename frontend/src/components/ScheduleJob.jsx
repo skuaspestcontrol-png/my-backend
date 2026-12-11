@@ -1,3 +1,7 @@
+import PageHeader from './ui/PageHeader';
+import AppButton from './ui/AppButton';
+import './OperationsPresentation.css';
+import { readPortalHandoff } from '../utils/portalHandoff';
 import { formatPortalDate } from '../utils/portalDateTime';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -11,7 +15,6 @@ import { formatServiceScheduleTime } from '../utils/serviceScheduleBuilder';
 import { formatIndianMobileNumber } from '../utils/phone';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const SCHEDULE_JOB_CACHE_KEY = 'schedule_job_dashboard_cache_v1';
 const SCHEDULE_JOB_FOCUS_KEY = 'schedule_job_focus_status';
 
 const statusFilters = ['All', 'Assigned', 'Scheduled', 'Completed'];
@@ -23,18 +26,6 @@ const shell = {
     gap: '10px',
     padding: '8px'
   },
-  top: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: '10px',
-    flexWrap: 'wrap'
-  },
-  titleWrap: { display: 'grid', gap: '2px' },
-  title: { margin: 0, fontSize: '30px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' },
-  subtitle: { margin: 0, fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 },
-  topActions: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-  assignBtn: { minHeight: '32px', borderRadius: '8px', border: '1px solid var(--color-primary-dark)', background: 'var(--color-primary)', color: '#fff', fontWeight: 800, fontSize: '12px', padding: '0 12px', cursor: 'pointer' },
   section: {
     border: '1px solid rgba(15,23,42,0.08)',
     borderRadius: '10px',
@@ -66,7 +57,7 @@ const shell = {
   label: { margin: 0, fontSize: '11px', color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.03em' },
   input: { width: '100%', height: '28px', minHeight: '28px', maxHeight: '28px', borderRadius: '7px', border: '1px solid var(--border-soft)', padding: '0 8px', fontSize: '11px', color: 'var(--text-secondary)', background: 'var(--surface-card)', boxSizing: 'border-box' },
   help: { margin: 0, fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 },
-  tinyPill: { display: 'inline-flex', alignItems: 'center', borderRadius: '999px', border: '1px solid var(--border-soft)', background: 'var(--color-primary-light)', color: 'var(--color-primary)', fontWeight: 800, fontSize: '11px', padding: '3px 8px' },
+  tinyPill: { display: 'inline-flex', alignItems: 'center', borderRadius: '999px', border: '1px solid var(--border-soft)', background: 'var(--status-info-bg)', color: 'var(--status-info-text)', fontWeight: 800, fontSize: '11px', padding: '3px 8px' },
   chipRow: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
   chip: { border: '1px solid var(--color-border)', background: 'var(--surface-card)', color: 'var(--text-muted)', borderRadius: '999px', minHeight: '28px', padding: '0 12px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' },
   chipActive: { borderColor: '#93c5fd', background: 'var(--color-primary)', color: '#fff' },
@@ -182,40 +173,6 @@ const getContractLifecycle = (invoice) => {
   return 'all';
 };
 
-const readScheduleJobCache = () => {
-  try {
-    const raw = sessionStorage.getItem(SCHEDULE_JOB_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      jobs: Array.isArray(parsed.jobs) ? parsed.jobs : []
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeScheduleJobCache = (next = {}) => {
-  try {
-    sessionStorage.setItem(
-      SCHEDULE_JOB_CACHE_KEY,
-      JSON.stringify({
-        customers: Array.isArray(next.customers) ? next.customers : [],
-        invoices: Array.isArray(next.invoices) ? next.invoices : [],
-        employees: Array.isArray(next.employees) ? next.employees : [],
-        jobs: Array.isArray(next.jobs) ? next.jobs : [],
-        updatedAt: Date.now()
-      })
-    );
-  } catch (_error) {
-    // Ignore sessionStorage failures.
-  }
-};
-
 const scheduleColumns = ['select', 'service', 'visit', 'date', 'window', 'site', 'status', 'pdf', 'action'];
 const scheduleColumnWidths = {
   select: 56,
@@ -243,16 +200,16 @@ const scheduleColumnBounds = {
 export default function ScheduleJob() {
   const location = useLocation();
   const navigate = useNavigate();
-  const prefillLead = location.state?.lead || null;
-  const prefillCustomerName = location.state?.customerName || prefillLead?.customerName || '';
-  const prefillContractNumber = location.state?.contractNumber || '';
-  const [cachedScheduleData] = useState(() => readScheduleJobCache());
+  const prefill = readPortalHandoff(location.state);
+  const prefillLead = prefill?.lead || null;
+  const prefillCustomerName = prefill?.customerName || prefillLead?.customerName || '';
+  const prefillContractNumber = prefill?.contractNumber || '';
 
-  const [customers, setCustomers] = useState(() => cachedScheduleData?.customers || []);
-  const [invoices, setInvoices] = useState(() => cachedScheduleData?.invoices || []);
-  const [employees, setEmployees] = useState(() => cachedScheduleData?.employees || []);
-  const [jobs, setJobs] = useState(() => cachedScheduleData?.jobs || []);
-  const [loading, setLoading] = useState(() => !cachedScheduleData);
+  const [customers, setCustomers] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRowActionSaving, setIsRowActionSaving] = useState(false);
@@ -338,18 +295,10 @@ export default function ScheduleJob() {
         setInvoices(nextInvoices);
         setEmployees(nextEmployees);
         setJobs(nextJobs);
-        writeScheduleJobCache({
-          customers: nextCustomers,
-          invoices: nextInvoices,
-          employees: nextEmployees,
-          jobs: nextJobs
-        });
       } catch (error) {
         console.error('Failed to load assign-service data', error);
         if (!isMountedRef.current) return;
-        if (!cachedScheduleData) {
-          setLoadError('Could not fetch customer/contract/employee data.');
-        }
+        setLoadError('Could not fetch customer/contract/employee data.');
       } finally {
         if (isMountedRef.current) setLoading(false);
       }
@@ -362,15 +311,15 @@ export default function ScheduleJob() {
       }
     });
     return request;
-  }, [cachedScheduleData]);
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
-    void loadPortalData({ silent: Boolean(cachedScheduleData) });
+    void loadPortalData({});
     return () => {
       isMountedRef.current = false;
     };
-  }, [cachedScheduleData, loadPortalData]);
+  }, [loadPortalData]);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -720,7 +669,6 @@ export default function ScheduleJob() {
   });
   const scheduleTableMinWidth = scheduleColumns.reduce((sum, key) => sum + (getColumnWidth(key) || scheduleColumnWidths[key] || 80), 0);
   const pageStyle = isMobile ? { ...shell.page, padding: '0', gap: '10px' } : { ...shell.page, maxWidth: '1600px', margin: '0 auto' };
-  const titleStyle = isMobile ? { ...shell.title, fontSize: '24px' } : shell.title;
   const fieldGrid2Style = isMobile ? { ...shell.fieldGrid2, gridTemplateColumns: '1fr' } : shell.fieldGrid2;
   const fieldGrid4Style = isMobile ? { ...shell.fieldGrid4, gridTemplateColumns: '1fr' } : shell.fieldGrid4;
   const tableWrapStyle = { ...shell.tableWrap, overflowX: 'auto', maxWidth: '100%' };
@@ -1020,18 +968,16 @@ export default function ScheduleJob() {
   };
 
   return (
-    <section style={pageStyle}>
-      <div style={shell.top}>
-        <div style={shell.titleWrap}>
-          <h2 style={titleStyle}>Assign Pest Service</h2>
-          <p style={shell.subtitle}>Dispatch single or multiple services to one or many technicians with clear instructions.</p>
-        </div>
-        <div style={shell.topActions}>
-          <button type="button" style={shell.assignBtn} onClick={assignNow} disabled={isSubmitting}>Assign Now</button>
-        </div>
-      </div>
+    <section className="portal-operations portal-operations-assignment" style={pageStyle}>
+      <PageHeader
+        variant="glass"
+        icon={CalendarDays}
+        title="Assign Pest Service"
+        subtitle="Dispatch single or multiple services to one or many technicians with clear instructions."
+        action={<AppButton type="button" onClick={assignNow} disabled={isSubmitting}>Assign Now</AppButton>}
+      />
 
-      <div style={shell.section}>
+      <div className="portal-operations-panel" style={shell.section}>
         <div style={shell.sectionHead}>
           <h3 style={shell.sectionTitle}><MapPin size={16} /> 1. Customer & Site</h3>
         </div>
@@ -1041,7 +987,7 @@ export default function ScheduleJob() {
               <p style={shell.label}>Customer Contract Type</p>
               <select
                 style={shell.input}
-                value={contractStatusFilter}
+                aria-label="Customer Contract Type" value={contractStatusFilter}
                 onChange={(event) => setContractStatusFilter(event.target.value)}
               >
                 <option value="Active">Active</option>
@@ -1053,7 +999,7 @@ export default function ScheduleJob() {
               <p style={shell.label}>Select Customer</p>
               <select
                 style={shell.input}
-                value={customerId}
+                aria-label="Select Customer" value={customerId}
                 onChange={(event) => {
                   setCustomerId(event.target.value);
                   setContractId('');
@@ -1072,7 +1018,7 @@ export default function ScheduleJob() {
               <p style={shell.label}>Contract</p>
               <select
                 style={shell.input}
-                value={contractId}
+                aria-label="Select Contract" value={contractId}
                 onChange={(event) => setContractId(event.target.value)}
                 disabled={!customerId}
               >
@@ -1100,7 +1046,7 @@ export default function ScheduleJob() {
               <p style={shell.label}>Premise</p>
               <select
                 style={shell.input}
-                value={selectedPremiseId}
+                aria-label="Service Premise" value={selectedPremiseId}
                 onChange={(event) => setSelectedPremiseId(event.target.value)}
                 disabled={!customerId || premiseRows.length === 0}
               >
@@ -1115,6 +1061,7 @@ export default function ScheduleJob() {
             <div style={shell.field}>
               <p style={shell.label}>Site Address</p>
               <input
+                aria-label="Site address"
                 style={shell.input}
                 value={premiseAddress?.address || (selectedCustomer ? (selectedCustomer.billingAddress || selectedCustomer.shippingAddress || '') : (prefillLead?.address || ''))}
                 readOnly
@@ -1122,21 +1069,21 @@ export default function ScheduleJob() {
             </div>
             <div style={shell.field}>
               <p style={shell.label}>Area / Locality</p>
-              <input style={shell.input} value={premiseAddress?.areaName || (selectedCustomer ? (selectedCustomer.billingArea || selectedCustomer.area || '') : (prefillLead?.areaName || ''))} readOnly />
+              <input aria-label="Area or locality" style={shell.input} value={premiseAddress?.areaName || (selectedCustomer ? (selectedCustomer.billingArea || selectedCustomer.area || '') : (prefillLead?.areaName || ''))} readOnly />
             </div>
             <div style={shell.field}>
               <p style={shell.label}>City</p>
-              <input style={shell.input} value={premiseAddress?.city || (selectedCustomer ? (selectedCustomer.city || selectedCustomer.billingState || selectedCustomer.state || '') : (prefillLead?.city || ''))} readOnly />
+              <input aria-label="City" style={shell.input} value={premiseAddress?.city || (selectedCustomer ? (selectedCustomer.city || selectedCustomer.billingState || selectedCustomer.state || '') : (prefillLead?.city || ''))} readOnly />
             </div>
             <div style={shell.field}>
               <p style={shell.label}>Pin</p>
-              <input style={shell.input} value={premiseAddress?.pincode || (selectedCustomer ? (selectedCustomer.billingPincode || selectedCustomer.pincode || '') : (prefillLead?.pincode || prefillLead?.pinCode || ''))} readOnly />
+              <input aria-label="Pin" style={shell.input} value={premiseAddress?.pincode || (selectedCustomer ? (selectedCustomer.billingPincode || selectedCustomer.pincode || '') : (prefillLead?.pincode || prefillLead?.pinCode || ''))} readOnly />
             </div>
           </div>
         </div>
       </div>
 
-      <div style={shell.section}>
+      <div className="portal-operations-panel" style={shell.section}>
         <div style={shell.sectionHead}>
           <h3 style={shell.sectionTitle}><Wrench size={16} /> 2. Service & Assignment</h3>
           <span style={shell.help}>Loaded from selected customer&apos;s contracts</span>
@@ -1211,6 +1158,7 @@ export default function ScheduleJob() {
                     <td style={cellStyle('date', 'center')}>
                       <input
                         type="date"
+                        aria-label={`Service date for ${row.service}`}
                         value={editableServiceRows.find((entry) => entry.key === row.key)?.editableDate || ''}
                         onChange={(event) => updateEditableRow(row.key, { editableDate: event.target.value })}
                         style={{
@@ -1232,6 +1180,7 @@ export default function ScheduleJob() {
                         type="text"
                         inputMode="numeric"
                         placeholder="1:00 PM"
+                        aria-label={`Service time for ${row.service}`}
                         value={editableServiceRows.find((entry) => entry.key === row.key)?.editableTime || ''}
                         onChange={(event) => updateEditableRow(row.key, { editableTime: sanitizeManualTimeInput(event.target.value) })}
                         onBlur={(event) => updateEditableRow(row.key, { editableTime: formatTimeForEdit(event.target.value) })}

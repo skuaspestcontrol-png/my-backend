@@ -1,8 +1,14 @@
+import '../styles/hrPresentation.css';
+import PageHeader from './ui/PageHeader';
+import { FormField, SummaryCardGrid } from './ui/PortalPrimitives';
 import { formatPortalDate } from '../utils/portalDateTime';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import './HRDashboard.css';
+import '../styles/attendanceLeavePresentation.css';
+import { TableViewport } from './ui/PortalPrimitives';
+import StatusBadge from './ui/StatusBadge';
 import {
   Activity,
   CalendarCheck,
@@ -13,9 +19,9 @@ import useColumnResize from './table/useColumnResize';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { buildPortalAuthHeaders, getPortalUserRole, getPortalUserId } from '../utils/portalAuth';
 
+const leaveStatusTone = { approved: 'active', pending: 'pending', rejected: 'danger' };
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 const now = new Date();
-const HR_DASHBOARD_CACHE_KEY = 'hr_dashboard_cache_v1';
 
 const shell = {
   page: { display: 'grid', gap: '14px' },
@@ -217,7 +223,7 @@ const baseHeaders = () => ({
   ...buildPortalAuthHeaders()
 });
 
-const buildHrDashboardCacheKey = ({ month, year, filters }) => JSON.stringify({
+const buildHrQueryKey = ({ month, year, filters }) => JSON.stringify({
   actor: String(getPortalUserId() || ''),
   actorRole: String(getPortalUserRole() || ''),
   month,
@@ -228,43 +234,6 @@ const buildHrDashboardCacheKey = ({ month, year, filters }) => JSON.stringify({
   location: String(filters?.location || '').trim(),
   status: String(filters?.status || '').trim()
 });
-
-const readHrDashboardCache = (key) => {
-  try {
-    const raw = window.sessionStorage.getItem(HR_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || parsed.queryKey !== key) return null;
-    return {
-      filterOptions: parsed.filterOptions || { departments: [], roles: [], locations: [], statuses: [] },
-      summary: parsed.summary || null,
-      leaves: Array.isArray(parsed.leaves) ? parsed.leaves : [],
-      leaveBalances: Array.isArray(parsed.leaveBalances) ? parsed.leaveBalances : [],
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      status: String(parsed.status || '').trim(),
-      updatedAt: Number(parsed.updatedAt || 0) || 0
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeHrDashboardCache = (queryKey, next = {}) => {
-  try {
-    window.sessionStorage.setItem(HR_DASHBOARD_CACHE_KEY, JSON.stringify({
-      queryKey,
-      filterOptions: next.filterOptions || { departments: [], roles: [], locations: [], statuses: [] },
-      summary: next.summary || null,
-      leaves: Array.isArray(next.leaves) ? next.leaves : [],
-      leaveBalances: Array.isArray(next.leaveBalances) ? next.leaveBalances : [],
-      employees: Array.isArray(next.employees) ? next.employees : [],
-      status: String(next.status || '').trim(),
-      updatedAt: Number(next.updatedAt || Date.now()) || Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage issues.
-  }
-};
 
 function MiniBarChart({ rows = [], nameKey = 'name', valueKey = 'value', color = 'var(--color-primary)' }) {
   if (!rows.length) return <p style={shell.panelSub}>No data available.</p>;
@@ -314,12 +283,6 @@ export default function HRDashboard() {
   const role = useMemo(() => roleFlags(), []);
   const initialMonth = now.getMonth() + 1;
   const initialYear = now.getFullYear();
-  const initialQueryKey = buildHrDashboardCacheKey({
-    month: initialMonth,
-    year: initialYear,
-    filters: { search: '', department: '', role: '', location: '', status: '' }
-  });
-  const [cachedHrData] = useState(() => readHrDashboardCache(initialQueryKey));
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -348,7 +311,7 @@ export default function HRDashboard() {
   const [editingLeaveEntitlementOriginal, setEditingLeaveEntitlementOriginal] = useState(null);
   const [employees, setEmployees] = useState([]);
   liveScope.current = {
-    query: buildHrDashboardCacheKey({ month, year, filters }),
+    query: buildHrQueryKey({ month, year, filters }),
     entitlement: JSON.stringify([leaveEntitlementEmployeeId, leaveEntitlementYear])
   };
 
@@ -356,16 +319,6 @@ export default function HRDashboard() {
 
   const headers = useMemo(() => baseHeaders(), []);
   const loadRequestRef = useRef(null);
-
-  useEffect(() => {
-    if (!cachedHrData) return;
-    setFilterOptions(cachedHrData.filterOptions);
-    setSummary(cachedHrData.summary);
-    setLeaves(cachedHrData.leaves);
-    setLeaveBalances(cachedHrData.leaveBalances);
-    setEmployees(cachedHrData.employees);
-    setStatus(cachedHrData.status);
-  }, [cachedHrData]);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -385,22 +338,25 @@ export default function HRDashboard() {
 
   const fetchAll = useCallback(async (silent = false) => {
     if (!canViewHr) return;
-    const queryKey = buildHrDashboardCacheKey({ month, year, filters });
+    const queryKey = buildHrQueryKey({ month, year, filters });
     if (queryKey !== liveScope.current.query) return;
     if (loadRequestRef.current?.key === queryKey) return loadRequestRef.current.promise;
     const version = ++requestVersion.current;
-    const cachedForQuery = readHrDashboardCache(queryKey);
-    const shouldSilenceLoad = silent || Boolean(cachedForQuery);
+    const shouldSilenceLoad = silent;
     const refreshToken = Date.now();
     const request = (async () => {
       try {
         if (!shouldSilenceLoad) setBusy(true);
+        const read = (path, config, clear) => axios.get(`${API_BASE}/api/hr/${path}`, config).catch((error) => {
+          if (error.response?.status === 403 && version === requestVersion.current && queryKey === liveScope.current.query) clear();
+          throw error;
+        });
         const results = await Promise.allSettled([
-          axios.get(`${API_BASE}/api/hr/filters`, { params: { _ts: refreshToken }, headers }),
-          axios.get(`${API_BASE}/api/hr/dashboard-summary`, { params: { ...queryParams, _ts: refreshToken }, headers }),
-          axios.get(`${API_BASE}/api/hr/leaves`, { params: { month, year, _ts: refreshToken }, headers }),
-          axios.get(`${API_BASE}/api/hr/leaves/balance`, { params: { month, year, _ts: refreshToken }, headers }),
-          axios.get(`${API_BASE}/api/hr/employees/overview`, { params: { _ts: refreshToken }, headers })
+          read('filters', { params: { _ts: refreshToken }, headers }, () => setFilterOptions({ departments: [], roles: [], locations: [], statuses: [] })),
+          read('dashboard-summary', { params: { ...queryParams, _ts: refreshToken }, headers }, () => setSummary(null)),
+          read('leaves', { params: { month, year, _ts: refreshToken }, headers }, () => setLeaves([])),
+          read('leaves/balance', { params: { month, year, _ts: refreshToken }, headers }, () => setLeaveBalances([])),
+          read('employees/overview', { params: { _ts: refreshToken }, headers }, () => setEmployees([]))
         ]);
 
         if (version !== requestVersion.current || queryKey !== liveScope.current.query) return;
@@ -426,15 +382,6 @@ export default function HRDashboard() {
         setLeaveBalances(nextLeaveBalances);
         setEmployees(nextEmployees);
         setStatus(nextStatus);
-        writeHrDashboardCache(queryKey, {
-          filterOptions: nextFilterOptions,
-          summary: nextSummary,
-          leaves: nextLeaves,
-          leaveBalances: nextLeaveBalances,
-          employees: nextEmployees,
-          status: nextStatus,
-          updatedAt: Date.now()
-        });
       } catch (error) {
         if (queryKey !== liveScope.current.query) return;
         console.error('HR dashboard load failed', error);
@@ -652,7 +599,7 @@ export default function HRDashboard() {
 
   const isMetricValue = (value) => value != null && typeof value !== 'boolean' && String(value).trim() !== '' && Number.isFinite(Number(value));
   const displayCount = (value) => isMetricValue(value) ? Number(value).toLocaleString('en-IN') : '—';
-  const snapshotLoading = loadedSnapshotKey !== buildHrDashboardCacheKey({ month, year, filters });
+  const snapshotLoading = loadedSnapshotKey !== buildHrQueryKey({ month, year, filters });
   const overviewReady = !snapshotLoading && loadStates.overview === 'ready' && Boolean(summary);
   const leavePeriodReady = loadedLeavePeriod === `${year}-${month}`;
   const visibleLeaves = leavePeriodReady ? leaves : [];
@@ -668,30 +615,30 @@ export default function HRDashboard() {
   if (!canViewHr) return <div role="status" style={shell.panel}>HR dashboard access is restricted to authorised HR users.</div>;
   return (
     <div className="hr-dashboard-page hr-live-overview">
-      <div className="hr-heading"><div><p className="hr-eyebrow">PEOPLE &amp; WORKFORCE</p><h1>HR Dashboard</h1><p>Workforce, attendance, leave and monthly payroll.</p></div><span className="hr-period-label">{period}</span></div>
+      <PageHeader variant="glass" title="HR Dashboard" subtitle="Workforce, attendance, leave and monthly payroll." icon={Users} action={<span className="hr-period-label">{period}</span>} />
       {status ? <div role="status" className="hr-data-notice">{status}</div> : null}
       {Object.values(summary?.dataState || {}).includes('unavailable') ? <p role="status" className="hr-data-notice">Some source data is unavailable. Affected figures are not replaced with zero.</p> : null}
       {busy ? <p role="status" className="hr-data-note">Loading live HR data…</p> : null}
       {!summary && !busy ? <p role="status" className="hr-data-notice">Overview unavailable. No zero values have been substituted.</p> : null}
       <details className="hr-filter-panel" open={viewportWidth >= 768}><summary><h2>Snapshot filters</h2></summary><p>Department, role, location, workflow and search apply to snapshot cards and employee distribution. Leave requests use the selected month; entitlements use their own employee/year.</p><div className="hr-filters">
-        <label>Month<select value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
-        <label>Year<select value={year} onChange={(event) => setYear(Number(event.target.value))}>{Array.from({ length: 101 }, (_, index) => 2000 + index).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-        {['department', 'role', 'location', 'status'].map((key) => <label key={key}>{key === 'status' ? 'Workflow status' : key.charAt(0).toUpperCase() + key.slice(1)}<select value={filters[key]} onChange={(event) => setFilters((prev) => ({ ...prev, [key]: event.target.value }))}><option value="">All</option>{(filterOptions[key === 'department' ? 'departments' : key === 'role' ? 'roles' : key === 'location' ? 'locations' : 'statuses'] || []).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>)}
-        <label>Search<input value={filters.search} placeholder="Search employees" onChange={(event) => setFilters((prev) => ({ ...prev, search: event.target.value }))} /></label>
+        <FormField label="Month"><select value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></FormField>
+        <FormField label="Year"><select value={year} onChange={(event) => setYear(Number(event.target.value))}>{Array.from({ length: 101 }, (_, index) => 2000 + index).map((value) => <option key={value} value={value}>{value}</option>)}</select></FormField>
+        {['department', 'role', 'location', 'status'].map((key) => <FormField key={key} label={key === 'status' ? 'Workflow status' : key.charAt(0).toUpperCase() + key.slice(1)}><select value={filters[key]} onChange={(event) => setFilters((prev) => ({ ...prev, [key]: event.target.value }))}><option value="">All</option>{(filterOptions[key === 'department' ? 'departments' : key === 'role' ? 'roles' : key === 'location' ? 'locations' : 'statuses'] || []).map((value) => <option key={value} value={value}>{value}</option>)}</select></FormField>)}
+        <FormField label="Search"><input value={filters.search} placeholder="Search employees" onChange={(event) => setFilters((prev) => ({ ...prev, search: event.target.value }))} /></FormField>
       </div></details>
-      <section className="hr-card-section"><div className="hr-section-title"><h2>Workforce &amp; today's records</h2><span>{formatPortalDate(summary?.attendanceReferenceDate, 'Date unavailable')} · {summary?.reportingTimeZone || 'Timezone unavailable'}</span></div><div className="hr-workforce-cards">
+      <section className="hr-card-section"><div className="hr-section-title"><h2>Workforce &amp; today's records</h2><span>{formatPortalDate(summary?.attendanceReferenceDate, 'Date unavailable')} · {summary?.reportingTimeZone || 'Timezone unavailable'}</span></div><SummaryCardGrid className="hr-workforce-cards">
         {metric('Total Employees', cards.totalEmployees, 'All employment statuses')}
         {metric('Active Employees', cards.activeEmployees, 'Employment status: Active', 'green')}
         {metric('Present Today', cards.presentToday, 'Explicit recorded Present; half-days separate', 'teal')}
         {metric('Technicians On Duty', summary?.reviewRequired?.technicianDuty === false ? cards.techniciansOnDutyToday : null, summary?.reviewRequired?.technicianDuty === false ? 'Recorded technician duty' : 'Unavailable · technician role definition requires review')}
         {metric('Absent Today', summary?.reviewRequired?.absence === false ? cards.absentToday : null, summary?.reviewRequired?.absence === false ? 'Verified attendance coverage' : 'Unavailable · calendar and sync coverage require review', 'rose')}
         {metric('On Leave Today', cards.onLeaveToday, 'Recorded leave; not a verified approved-leave count', 'amber')}
-      </div></section>
-      <section className="hr-card-section"><div className="hr-section-title"><h2>Selected month</h2><span>{period} · separate from today's records</span></div><div className="hr-month-cards">
+      </SummaryCardGrid></section>
+      <section className="hr-card-section"><div className="hr-section-title"><h2>Selected month</h2><span>{period} · separate from today's records</span></div><SummaryCardGrid className="hr-month-cards">
         {metric('Total Payroll (Month)', cards.totalPayrollCurrentMonth, 'Stored net payroll · snapshot filters applied', 'purple', true)}
         {metric('Pending Salary', cards.pendingSalaryPayments, 'Full net of non-Paid rows; partial-payment basis unverified', 'rose', true)}
         <article className="hr-metric amber"><div className="hr-metric-icon"><CalendarCheck size={18} /></div><h3>Pending Leave Requests</h3><strong>{displayCount(pendingRequests)}</strong><p>{!leavePeriodReady ? 'Loading selected month…' : loadStates.leaves === 'ready' ? 'All accessible requests starting in this month' : 'Leave requests unavailable'}</p></article>
-      </div></section>
+      </SummaryCardGrid></section>
       <div className="hr-insights-grid">
         <section style={shell.panel}><h3 style={shell.panelTitle}><Users size={16} /> Department-wise Employee Count</h3><p style={shell.panelSub}>Uses role where department is not set.</p>{summary?.dataState?.employees === 'unavailable' || !overviewReady ? <p>Employee distribution unavailable.</p> : <MiniBarChart rows={departmentChart} nameKey="name" valueKey="value" color="var(--chart-target-bar)" />}</section>
         <section style={shell.panel}><h3 style={shell.panelTitle}><CalendarCheck size={16} /> Leave request status</h3><p style={shell.panelSub}>{period} · request counts, not leave days</p>{!leavePeriodReady ? <p>Loading selected month…</p> : loadStates.leaves !== 'ready' ? <p>Leave requests unavailable.</p> : <div className="hr-leave-status">{['Approved', 'Pending', 'Rejected'].map((value) => <div key={value}><span>{value}</span><strong>{visibleLeaves.filter((entry) => entry.status === value).length}</strong></div>)}</div>}</section>
@@ -709,7 +656,7 @@ export default function HRDashboard() {
           {leavePeriodReady && loadStates.leaves === 'ready' ? <div className="hr-pending-list">
             {visibleLeaves.filter((entry) => entry.status === 'Pending').length === 0 ? <p style={shell.panelSub}>No pending requests for this month.</p> : visibleLeaves.filter((entry) => entry.status === 'Pending').map((entry) => <article className="hr-pending-card" key={entry._id}>
               <div><strong>{entry.employeeName || entry.employeeCode || 'Employee unavailable'}</strong><p>{entry.displayLeaveType || entry.leaveType} · {formatPortalDate(entry.fromDate)} to {formatPortalDate(entry.toDate)} · {entry.days} days</p></div>
-              <span style={shell.badge}>{entry.status}</span>
+              <StatusBadge status={leaveStatusTone[String(entry.status || '').toLowerCase()] || 'neutral'}>{entry.status || '—'}</StatusBadge>
               {role.canManage ? <div className="hr-pending-actions"><button type="button" style={shell.btnLight} onClick={() => decideLeave(entry._id, 'approved')}>Approve</button><button type="button" style={shell.btnLight} onClick={() => decideLeave(entry._id, 'rejected')}>Reject</button></div> : null}
             </article>)}
           </div> : null}
@@ -717,30 +664,30 @@ export default function HRDashboard() {
           <div style={leaveFormGridStyle}>
             <div style={shell.field}>
               <p style={shell.label}>Employee</p>
-              <select style={shell.input} value={leaveForm.employeeId} onChange={(event) => setLeaveForm((prev) => ({ ...prev, employeeId: event.target.value }))}>
+              <select aria-label="Employee" style={shell.input} value={leaveForm.employeeId} onChange={(event) => setLeaveForm((prev) => ({ ...prev, employeeId: event.target.value }))}>
                 <option value="">Select</option>
                 {employees.map((employee) => <option key={employee._id} value={employee._id}>{[employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.empCode}</option>)}
               </select>
             </div>
             <div style={shell.field}>
               <p style={shell.label}>Leave Type</p>
-              <select style={shell.input} value={leaveForm.leaveType} onChange={(event) => setLeaveForm((prev) => ({ ...prev, leaveType: event.target.value }))}>
+              <select aria-label="Leave Type" style={shell.input} value={leaveForm.leaveType} onChange={(event) => setLeaveForm((prev) => ({ ...prev, leaveType: event.target.value }))}>
                 {leaveOptions.map((entry) => (
                   <option key={entry.value} value={entry.value}>{entry.label}</option>
                 ))}
               </select>
             </div>
-            <div style={shell.field}><p style={shell.label}>From</p><input style={shell.input} type="date" value={leaveForm.fromDate} onChange={(event) => setLeaveForm((prev) => ({ ...prev, fromDate: event.target.value }))} /></div>
-            <div style={shell.field}><p style={shell.label}>To</p><input style={shell.input} type="date" value={leaveForm.toDate} onChange={(event) => setLeaveForm((prev) => ({ ...prev, toDate: event.target.value }))} /></div>
-            <div style={shell.field}><p style={shell.label}>Days</p><input style={shell.input} type="number" min="0.5" step="0.5" value={leaveForm.days} onChange={(event) => setLeaveForm((prev) => ({ ...prev, days: Number(event.target.value) || 1 }))} /></div>
-            <div style={shell.field}><p style={shell.label}>Reason</p><input style={shell.input} value={leaveForm.reason} onChange={(event) => setLeaveForm((prev) => ({ ...prev, reason: event.target.value }))} /></div>
+            <div style={shell.field}><p style={shell.label}>From</p><input aria-label="From" style={shell.input} type="date" value={leaveForm.fromDate} onChange={(event) => setLeaveForm((prev) => ({ ...prev, fromDate: event.target.value }))} /></div>
+            <div style={shell.field}><p style={shell.label}>To</p><input aria-label="To" style={shell.input} type="date" value={leaveForm.toDate} onChange={(event) => setLeaveForm((prev) => ({ ...prev, toDate: event.target.value }))} /></div>
+            <div style={shell.field}><p style={shell.label}>Days</p><input aria-label="Days" style={shell.input} type="number" min="0.5" step="0.5" value={leaveForm.days} onChange={(event) => setLeaveForm((prev) => ({ ...prev, days: Number(event.target.value) || 1 }))} /></div>
+            <div style={shell.field}><p style={shell.label}>Reason</p><input aria-label="Reason" style={shell.input} value={leaveForm.reason} onChange={(event) => setLeaveForm((prev) => ({ ...prev, reason: event.target.value }))} /></div>
             <div className="crm-form-actions" style={{ ...shell.field, alignSelf: 'end', gridColumn: '1 / -1' }}><button data-modal-primary="true" type="button" style={shell.btn} disabled={loadStates.employees !== 'ready' || !leaveForm.employeeId} onClick={submitLeave}>Submit Leave</button></div>
           </div>
 
           </details>
           {!leavePeriodReady ? <p role="status">Loading selected month…</p> : loadStates.leaves !== 'ready' ? <p role="status">Leave requests unavailable.</p> : visibleLeaves.length === 0 ? <p>No leave requests for this month.</p> : null}
           <details className="hr-history-disclosure"><summary>Leave history · all statuses</summary>
-          <div style={shell.tableWrap}>
+          <TableViewport label="Leave request history" style={shell.tableWrap}>
             <table style={leaveTableStyle}>
               <colgroup>
                 {hrLeaveColumns.map((column) => (
@@ -764,7 +711,7 @@ export default function HRDashboard() {
                     <td style={bodyStyle(getLeaveColumnWidth, 'type', 'center')}>{entry.displayLeaveType || entry.leaveType}</td>
                     <td style={bodyStyle(getLeaveColumnWidth, 'period', 'center')}>{formatPortalDate(entry.fromDate)} to {formatPortalDate(entry.toDate)}</td>
                     <td style={bodyStyle(getLeaveColumnWidth, 'days', 'center')}>{entry.days}</td>
-                    <td style={bodyStyle(getLeaveColumnWidth, 'status', 'center')}><span style={shell.badge}>{entry.status}</span></td>
+                    <td style={bodyStyle(getLeaveColumnWidth, 'status', 'center')}><StatusBadge status={leaveStatusTone[String(entry.status || '').toLowerCase()] || 'neutral'}>{entry.status || '—'}</StatusBadge></td>
                     <td style={bodyStyle(getLeaveColumnWidth, 'action', 'center')}>
                       {role.canManage && entry.status === 'Pending' ? (
                         <div style={{ display: 'flex', gap: '6px' }}>
@@ -777,7 +724,7 @@ export default function HRDashboard() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableViewport>
 
           </details>
         </div>
@@ -797,13 +744,13 @@ export default function HRDashboard() {
             <div style={leaveFormGridStyle}>
               <div style={shell.field}>
                 <p style={shell.label}>Employee</p>
-                <select style={shell.input} value={leaveEntitlementEmployeeId} onChange={(event) => setLeaveEntitlementEmployeeId(event.target.value)}>
+                <select aria-label="Employee" style={shell.input} value={leaveEntitlementEmployeeId} onChange={(event) => setLeaveEntitlementEmployeeId(event.target.value)}>
                   {employees.map((employee) => <option key={employee._id} value={employee._id}>{[employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.empCode}</option>)}
                 </select>
               </div>
               <div style={shell.field}>
                 <p style={shell.label}>Year</p>
-                <input
+                <input aria-label="Year"
                   style={shell.input}
                   type="number"
                   min="2000"
@@ -813,7 +760,7 @@ export default function HRDashboard() {
                 />
               </div>
             </div>
-            <div style={shell.tableWrap}>
+            <TableViewport label="Leave entitlements" style={shell.tableWrap}>
               <table style={shell.table}>
                 <thead>
                   <tr>
@@ -838,6 +785,7 @@ export default function HRDashboard() {
                             style={{ ...shell.input, minHeight: '32px', textAlign: 'center' }}
                             type="text"
                             inputMode="numeric"
+                            aria-label={`Allocated days for ${leaveType}`}
                             pattern="[0-9]{0,2}"
                             maxLength={2}
                             value={normalizeLeaveEntitlementAllocationInput(row.allocated ?? '')}
@@ -906,12 +854,12 @@ export default function HRDashboard() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </TableViewport>
           </div>
 
           <section style={shell.panel}><h3 style={shell.panelTitle}>Employee leave balances</h3>
           {!leavePeriodReady ? <p role="status">Loading selected month…</p> : loadStates.balances !== 'ready' ? <p role="status">Leave balances unavailable.</p> : visibleLeaveBalances.length === 0 ? <p>No leave balances available for this month.</p> : null}
-          <div style={shell.tableWrap}>
+          <TableViewport label="Employee leave balances" style={shell.tableWrap}>
             <table style={balanceTableStyle}>
               <colgroup>
                 {hrBalanceColumns.map((column) => (
@@ -939,7 +887,7 @@ export default function HRDashboard() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableViewport>
           </section>
         </div>
       </section>

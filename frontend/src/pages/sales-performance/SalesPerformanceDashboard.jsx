@@ -18,6 +18,7 @@ import DashboardStatCard from '../../components/ui/DashboardStatCard';
 import EmptyState from '../../components/ui/EmptyState';
 import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import PageHeader from '../../components/ui/PageHeader';
+import '../../styles/dashboardPresentation.css';
 import useColumnResize from '../../components/table/useColumnResize';
 import {
   ChartSurface,
@@ -189,7 +190,7 @@ export default function SalesPerformanceDashboard() {
     overflowX: 'auto',
     overflowY: 'hidden',
     WebkitOverflowScrolling: 'touch',
-    touchAction: 'pan-x',
+    touchAction: 'auto',
     overscrollBehaviorX: 'contain'
   };
   const matrixInnerStyle = {
@@ -224,14 +225,16 @@ export default function SalesPerformanceDashboard() {
   });
   const chartGridStyle = getChartGridStyle(viewportWidth);
   const chartHeight = getChartHeight({ mobile: isMobile });
-  const axisProps = getChartAxisProps({ mobile: isMobile });
+  const axisProps = getChartAxisProps({ mobile: isMobile, angledMobile: false });
+  const chartMargin = { ...getChartMargin({ mobile: isMobile }), left: 12 };
   const currencyAxisProps = getCurrencyAxisProps({ mobile: isMobile });
   const percentAxisProps = getPercentAxisProps({ mobile: isMobile });
   const monthlyTrendRows = safeRows(data?.monthlyTrend);
   const salesPersonRows = safeRows(data?.salesPersonPerformance);
+  const employeeAxisProps = getChartAxisProps({ mobile: isMobile, angledMobile: salesPersonRows.length > 2 });
   const monthlyBarChartProps = getBarChartProps(monthlyTrendRows.length, { mobile: isMobile });
   const salesPersonBarChartProps = getBarChartProps(salesPersonRows.length, { mobile: isMobile });
-  const monthlyChartMinWidth = isMobile
+  const monthlyChartMinWidth = isMobile && monthlyTrendRows.length > 3
     ? Math.max(760, monthlyTrendRows.length * 76)
     : 0;
 
@@ -245,7 +248,7 @@ export default function SalesPerformanceDashboard() {
 
   return (
     <div
-      className="crm-page sales-performance-page sales-dashboard-page"
+      className="crm-page sales-customer-page sales-performance-page sales-dashboard-page management-dashboard"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -258,12 +261,10 @@ export default function SalesPerformanceDashboard() {
       }}
     >
       <PageHeader
-        title="Sales Performance"
+        variant="glass" title="Sales Performance"
         subtitle="Track monthly and yearly target vs achievement in a simple clean view."
         titleStyle={isMobile ? { fontSize: 24, lineHeight: 1.1 } : undefined}
-        subtitleStyle={isMobile ? { display: 'none' } : undefined}
         action={(
-          viewportWidth <= 640 ? null : (
             <AppButton
               variant="outline"
               iconLeft={<RefreshCcw size={16} />}
@@ -274,7 +275,6 @@ export default function SalesPerformanceDashboard() {
             >
               Refresh
             </AppButton>
-          )
         )}
       />
 
@@ -342,7 +342,7 @@ export default function SalesPerformanceDashboard() {
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={monthlyTrendRows}
-                        margin={getChartMargin({ mobile: isMobile })}
+                        margin={chartMargin}
                         barCategoryGap={monthlyBarChartProps.barCategoryGap}
                         barGap={0}
                       >
@@ -369,16 +369,16 @@ export default function SalesPerformanceDashboard() {
             <CompactChartCard title="Sales Person Performance" isMobile={isMobile}>
               {salesPersonRows.length ? (
                 <div className="sales-chart-scroll">
-                  <ChartSurface height={chartHeight} minWidth={isMobile ? 560 : 0}>
+                  <ChartSurface height={chartHeight} minWidth={isMobile && salesPersonRows.length > 2 ? 560 : 0}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={salesPersonRows}
-                        margin={getChartMargin({ mobile: isMobile })}
+                        margin={chartMargin}
                         barCategoryGap={salesPersonBarChartProps.barCategoryGap}
                         barGap={salesPersonBarChartProps.barGap}
                       >
                         <CartesianGrid stroke={salesChartTheme.gridStroke} vertical={false} />
-                        <XAxis dataKey="employeeName" {...axisProps} />
+                        <XAxis dataKey="employeeName" {...employeeAxisProps} />
                         <YAxis {...percentAxisProps} />
                         <Tooltip
                           cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }}
@@ -402,7 +402,7 @@ export default function SalesPerformanceDashboard() {
 
           <AppCard title="Year-Month Matrix" className="crm-table-card" style={{ width: '100%', minWidth: 0 }}>
             {safeRows(matrix).length ? (
-              <div className="table-scroll-x sales-matrix-scroll" style={matrixScrollStyle}>
+              <div className="table-scroll-x sales-table-scroll sales-matrix-scroll" role="region" aria-label="Monthly sales matrix" tabIndex={0} style={matrixScrollStyle}>
                 <div style={matrixInnerStyle}>
                   <table
                     className="table-clean sales-matrix-table"

@@ -12,8 +12,10 @@ const {
 } = require('../services/emailTemplate.service');
 
 const router = express.Router();
-const emailTemplatesFile = path.join(__dirname, '..', 'data', 'email_templates.json');
-const settingsFile = path.join(__dirname, '..', 'data', 'settings.json');
+const { resolveRuntimeDataDir } = require('../lib/runtimeData');
+const dataDir = resolveRuntimeDataDir(path.dirname(__dirname));
+const emailTemplatesFile = path.join(dataDir, 'email_templates.json');
+const settingsFile = path.join(dataDir, 'settings.json');
 
 const LEGACY_QUOTATION_DEFAULTS = {
   opening_paragraph: 'Thank you for the kind courtesy extended to us. We are pleased to submit our offer for your pest control requirement.',
@@ -220,6 +222,7 @@ const normalizeQuotationRow = (row = {}) => {
 };
 
 const ensureTables = async () => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await dbQuery(`CREATE TABLE IF NOT EXISTS quotation_template_settings (
     id INT PRIMARY KEY AUTO_INCREMENT,
     logo_url TEXT NULL,

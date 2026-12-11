@@ -1,10 +1,11 @@
+import { salesStatusTone } from '../utils/salesStatusTone';
 import { formatPortalDate } from '../utils/portalDateTime';
 import StatusBadge from './ui/StatusBadge';
 import '../styles/glassContent.css';
 import * as GlassIcons from 'lucide-react';
-import { SummaryCardGrid } from './ui/PortalPrimitives';
+import { SummaryCardGrid, TableViewport, TablePagination, LoadingState } from './ui/PortalPrimitives';
 import DashboardStatCard from './ui/DashboardStatCard';
-import { PageHeaderTitle } from './ui/PageHeader';
+import { PageHeaderActions, PageHeaderTitle } from './ui/PageHeader';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -18,7 +19,6 @@ import SortChevronIcon from './ui/SortChevronIcon';
 import { formatIndianMobileNumber } from '../utils/phone';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const QUOTATION_DASHBOARD_CACHE_KEY = 'quotation_dashboard_cache_v1';
 const quotationColumns = [
   { key: 'srNo', label: 'Sr No' },
   { key: 'quotationNumber', label: 'Quotation' },
@@ -216,28 +216,6 @@ const formatINR = (value) => {
   return `₹ ${formatted.endsWith('.00') ? formatted.slice(0, -3) : formatted}`;
 };
 
-const readQuotationDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(QUOTATION_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeQuotationDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readQuotationDashboardCache() || {};
-    window.sessionStorage.setItem(QUOTATION_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is a performance hint only.
-  }
-};
-
 class QuotationDashboardBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -276,10 +254,9 @@ class QuotationDashboardBoundary extends React.Component {
 
 function QuotationDashboardInner() {
   const navigate = useNavigate();
-  const [cachedDashboard] = useState(() => readQuotationDashboardCache());
-  const [rows, setRows] = useState(() => Array.isArray(cachedDashboard?.rows) ? cachedDashboard.rows : []);
+  const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState(() => (cachedDashboard ? '' : ''));
+  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [toastMessage, setToastMessage] = useState('');
@@ -316,7 +293,6 @@ function QuotationDashboardInner() {
       const res = await axios.get(`${API_BASE_URL}/api/quotations`);
       const nextRows = Array.isArray(res.data) ? res.data : [];
       setRows(nextRows);
-      mergeQuotationDashboardCache({ rows: nextRows });
       if (!options.preservePage) setPage(1);
     } catch (error) {
       setStatus(error?.response?.data?.error || 'Could not load quotations');
@@ -418,8 +394,8 @@ function QuotationDashboardInner() {
   };
 
   useEffect(() => {
-    load({ silent: Boolean(cachedDashboard) });
-  }, [cachedDashboard]);
+    load({});
+  }, []);
 
   useAutoRefresh(() => load({ silent: true, preservePage: true }));
 
@@ -549,19 +525,19 @@ function QuotationDashboardInner() {
       };
 
   return (
-    <section className="quotation-dashboard-page glass-content glass-sales-content" style={shell.page}>
+    <section className="quotation-dashboard-page sales-customer-page glass-content glass-sales-content" style={shell.page}>
       <header className="portal-page-toolbar glass-header" data-page-toolbar="true" style={headerStyle}>
         <div>
           <PageHeaderTitle title="Quotation" subtitle="Professional proposal tracking with settings-based numbering, content, and PDF style." icon={GlassIcons.FileText} />
         </div>
-        <div style={actionsStyle}>
+        <PageHeaderActions style={actionsStyle}>
           <button type="button" style={ghostBtnStyle} onClick={load} disabled={loading}>
             <RefreshCw size={15} /> {loading ? 'Refreshing...' : 'Refresh'}
           </button>
           <button type="button" className="glass-primary-action" style={primaryBtnStyle} onClick={() => navigate('/quotations/new')}>
             <Plus size={15} /> New Quotation
           </button>
-        </div>
+        </PageHeaderActions>
       </header>
 
       <SummaryCardGrid className="glass-summary-grid">
@@ -578,7 +554,7 @@ function QuotationDashboardInner() {
             <span style={shell.badge}>{rows.length} records</span>
           </div>
         </div>
-        <div style={{ ...shell.tableWrap, overflowX: 'auto' }} className="crm-table-shell glass-register-scroll">
+        <TableViewport label="Quotation records" style={{ ...shell.tableWrap, overflowX: 'auto' }} className="crm-table-shell glass-register-scroll">
           <table style={tableStyle} className="crm-compact-table crm-stack-mobile portal-data-table">
             <colgroup>
               {quotationColumns.map((column) => (
@@ -640,7 +616,7 @@ function QuotationDashboardInner() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td style={shell.td} colSpan={8}>{loading ? 'Loading quotations...' : 'No quotations yet. Click New Quotation to create first proposal.'}</td>
+                  <td style={shell.td} colSpan={8}>{loading ? <LoadingState message="Loading quotations..." /> : 'No quotations yet. Click New Quotation to create first proposal.'}</td>
                 </tr>
               ) : (
                 pagedRows.map((row, idx) => (
@@ -650,8 +626,8 @@ function QuotationDashboardInner() {
                     <td style={shell.td} data-label="Date">{formatDate(row.quotation_date || row.date || row.created_at || row.createdAt)}</td>
                     <td style={shell.td} data-label="Customer"><span className="crm-table-primary crm-cell-wrap">{row.customer_name || '-'}</span></td>
                     <td style={shell.td} data-label="Sales Person">{row.sales_person || '-'}</td>
-                    <td style={shell.td} data-label="Status"><StatusBadge status={row.status || 'Draft'}>{row.status || 'Draft'}</StatusBadge></td>
-                    <td style={shell.td} data-label="Grand Total">{formatINR(row.grand_total || 0)}</td>
+                    <td style={shell.td} data-label="Status"><StatusBadge status={salesStatusTone(row.status || 'Draft')}>{row.status || 'Draft'}</StatusBadge></td>
+                    <td style={shell.td} data-label="Grand Total" className="sales-money-cell">{formatINR(row.grand_total || 0)}</td>
                     <td style={{ ...shell.td, ...actionColumnStyle }} data-label="Action">
                       <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
                         <ActionMenu
@@ -669,14 +645,14 @@ function QuotationDashboardInner() {
               )}
             </tbody>
           </table>
-        </div>
+        </TableViewport>
         {rows.length > perPage ? (
-          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '12px 14px', borderTop: '1px solid var(--color-border)' }}>
+          <TablePagination variant="glass" currentPage={safePage} totalPages={totalPages} summary={`${rows.length} quotations`}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <button type="button" style={{ ...shell.ghostBtn, width: 34, minWidth: 34, minHeight: 32, height: 32, padding: 0, justifyContent: 'center' }} disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="Previous page" title="Previous page"><ChevronLeft size={16} /></button>
               <button type="button" style={{ ...shell.ghostBtn, width: 34, minWidth: 34, minHeight: 32, height: 32, padding: 0, justifyContent: 'center' }} disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label="Next page" title="Next page"><ChevronRight size={16} /></button>
             </div>
-          </div>
+          </TablePagination>
         ) : null}
       </div>
 

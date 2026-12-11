@@ -1,8 +1,10 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react';
+import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Login from './components/Login';
 import ModuleWorkspace from './components/ModuleWorkspace';
-import { clearPortalUser, fetchPortalUser } from './utils/portalAuth';
+import { fetchPortalUser, getPortalState, subscribePortalSession } from './utils/portalAuth';
+import { clearPortalViewDenial, getPortalViewDenial, subscribePortalViewDenial } from './utils/portalViewAccess';
+import { clearInvoiceDraftCache } from './utils/invoiceDraftSession';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -131,39 +133,60 @@ const normalizePastedDate = (value) => {
 };
 
 const ProtectedRoute = ({ children }) => {
-  const [authState, setAuthState] = useState({ loading: true, authenticated: false });
+  const { status, session } = useSyncExternalStore(subscribePortalSession, getPortalState);
 
   useEffect(() => {
-    let active = true;
-    fetchPortalUser(API_BASE_URL)
-      .then(() => {
-        if (!active) return;
-        setAuthState({ loading: false, authenticated: true });
-      })
-      .catch(() => {
-        if (!active) return;
-        clearPortalUser();
-        setAuthState({ loading: false, authenticated: false });
-      });
+    if (status === 'idle') void fetchPortalUser(API_BASE_URL);
+  }, [status]);
+
+  useEffect(() => {
+    const verify = () => {
+      if (document.visibilityState === 'visible' && getPortalState().status === 'authenticated') {
+        void fetchPortalUser(API_BASE_URL, { maxAgeMs: 1000 });
+      }
+    };
+    window.addEventListener('focus', verify);
+    document.addEventListener('visibilitychange', verify);
     return () => {
-      active = false;
+      window.removeEventListener('focus', verify);
+      document.removeEventListener('visibilitychange', verify);
     };
   }, []);
 
-  if (authState.loading) {
-    return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: '16px', color: '#475569', fontWeight: 700 }}>
-        Checking session...
-      </div>
-    );
-  }
+  if (status === 'anonymous') return <Navigate to="/" replace />;
+  return (
+    <>
+      {status !== 'authenticated' && (
+        <div role="status" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: '16px', color: '#475569', fontWeight: 700 }}>
+          Checking session...
+        </div>
+      )}
+      {session && <div key={session.id} style={{ display: status === 'authenticated' ? 'contents' : 'none' }}>{children}</div>}
+    </>
+  );
+};
 
-  return authState.authenticated ? children : <Navigate to="/" replace />;
+const PortalDataView = ({ children }) => {
+  const location = useLocation();
+  const denial = useSyncExternalStore(subscribePortalViewDenial, getPortalViewDenial);
+  const denied = denial?.key === location.key && denial.pathname === location.pathname.replace(/\/+$/, '');
+
+  useEffect(() => {
+    if (denied && denial.pathname === '/sales/invoices') clearInvoiceDraftCache();
+  }, [denial, denied]);
+
+  if (!denied) return children;
+  return (
+    <section role="alert">
+      <p>Access denied for the data on this page.</p>
+      <button type="button" onClick={clearPortalViewDenial}>Retry</button>
+    </section>
+  );
 };
 
 const AppRoute = ({ element }) => (
   <ProtectedRoute>
-    <DashboardLayout>{element}</DashboardLayout>
+    <DashboardLayout><PortalDataView>{element}</PortalDataView></DashboardLayout>
   </ProtectedRoute>
 );
 

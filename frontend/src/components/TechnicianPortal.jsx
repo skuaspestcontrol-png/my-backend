@@ -1,3 +1,5 @@
+import PageHeader from './ui/PageHeader';
+import './OperationsPresentation.css';
 import { formatPortalTime, formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -26,37 +28,6 @@ import { formatIndiaDateTime } from '../utils/indiaTime';
 import { formatIndianMobileNumber } from '../utils/phone';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const TECHNICIAN_PORTAL_CACHE_KEY = 'skuasmaster-technician-portal-cache-v1';
-
-const readTechnicianPortalCache = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(TECHNICIAN_PORTAL_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-      technicians: Array.isArray(parsed.technicians) ? parsed.technicians : [],
-      updatedAt: Number(parsed.updatedAt || 0) || 0
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeTechnicianPortalCache = (snapshot = {}) => {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(TECHNICIAN_PORTAL_CACHE_KEY, JSON.stringify({
-      jobs: Array.isArray(snapshot.jobs) ? snapshot.jobs : [],
-      technicians: Array.isArray(snapshot.technicians) ? snapshot.technicians : [],
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore storage failures so the portal still works in private mode or low-quota browsers.
-  }
-};
 
 const parseDateOnly = (value) => {
   const date = new Date(value);
@@ -1089,9 +1060,8 @@ export default function TechnicianPortal() {
   const location = useLocation();
   const params = useParams();
   const lastJobsSyncTickRef = useRef('');
-  const cachedPortalState = useMemo(() => readTechnicianPortalCache(), []);
-  const [jobs, setJobs] = useState(() => Array.isArray(cachedPortalState?.jobs) ? cachedPortalState.jobs : []);
-  const [technicians, setTechnicians] = useState(() => Array.isArray(cachedPortalState?.technicians) ? cachedPortalState.technicians : []);
+  const [jobs, setJobs] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [customerPage, setCustomerPage] = useState(1);
   const [expandedCustomerKey, setExpandedCustomerKey] = useState('');
@@ -1254,11 +1224,9 @@ export default function TechnicianPortal() {
 
       setJobs(criticalVisibleJobs);
       setTechnicians(nextTechnicians);
-      writeTechnicianPortalCache({ jobs: criticalVisibleJobs, technicians: nextTechnicians });
 
       const refinedVisibleJobs = buildVisibleJobs(jobsData, nextSchedules, invoicesData, customersData);
       setJobs(refinedVisibleJobs);
-      writeTechnicianPortalCache({ jobs: refinedVisibleJobs, technicians: nextTechnicians });
 
       if (cleanedCount > 0) {
         const message = `Cleaned ${cleanedCount} orphaned assigned job${cleanedCount === 1 ? '' : 's'}.`;
@@ -2725,10 +2693,10 @@ export default function TechnicianPortal() {
 
   if (!activeJob) {
     return (
-      <section style={pageStyle}>
+      <section className="portal-operations portal-operations-jobs" style={pageStyle}>
         {completionCard ? (
-          <div style={shell.completionCard}>
-            <h3 style={shell.panelTitle}><FileCheck2 size={16} /> Job Completion Card</h3>
+          <div className="portal-operations-panel" style={shell.completionCard}>
+            <h2 style={shell.panelTitle}><FileCheck2 size={16} aria-hidden="true" /> Job Completion Card</h2>
             <div style={completionGridStyle}>
               <div>
                 <p style={shell.completionLabel}>Job Number</p>
@@ -2820,8 +2788,8 @@ export default function TechnicianPortal() {
           </div>
         ) : null}
 
-        <div style={shell.panel}>
-          <h3 style={shell.panelTitle}><FileCheck2 size={16} /> Assigned Jobs</h3>
+        <div className="portal-operations-panel" style={shell.panel}>
+          <h2 style={shell.panelTitle}><FileCheck2 size={16} aria-hidden="true" /> Assigned Jobs</h2>
           {jobs.length === 0 ? (
             <p style={shell.emptyText}>No active assigned jobs right now.</p>
           ) : (
@@ -3032,8 +3000,9 @@ export default function TechnicianPortal() {
   }
 
   return (
-    <section style={pageStyle}>
-      <div style={shell.panel}>
+    <section className="portal-operations portal-operations-jobs" style={pageStyle}>
+      <PageHeader variant="glass" icon={FileCheck2} title="Service Details" />
+      <div className="portal-operations-panel" style={shell.panel}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
           <button type="button" style={shell.backBtn} onClick={() => setActiveJob(null)}>
             <ArrowLeft size={14} /> Back to Jobs
@@ -3068,7 +3037,7 @@ export default function TechnicianPortal() {
         </div>
       </div>
 
-      <div style={shell.panel}>
+      <div className="portal-operations-panel" style={shell.panel}>
         <h3 style={shell.panelTitle}><UserCog size={16} /> 1. Tracking</h3>
         <p style={shell.panelSub}>Punch in before starting field work.</p>
         {!punchInTime ? (
@@ -3086,7 +3055,7 @@ export default function TechnicianPortal() {
           <p style={shell.workflowSub}>Step {wizardStepIndex + 1} of {wizardSteps.length}. Save each section to keep the technician task synced with the CRM.</p>
         </div>
 
-        <div style={shell.workflowTabs}>
+        <div className="technician-workflow-steps" style={shell.workflowTabs} role="group" aria-label="Technician workflow steps">
           {wizardSteps.map((step) => {
             const StepIcon = step.icon;
             const isActiveStep = step.key === wizardStep;
@@ -3096,6 +3065,7 @@ export default function TechnicianPortal() {
                 ref={(node) => { workflowTabButtonRefs.current[step.key] = node; }}
                 type="button"
                 style={{ ...shell.workflowTab, ...(isActiveStep ? shell.workflowTabActive : {}) }}
+                aria-current={isActiveStep ? 'step' : undefined}
                 onClick={() => handleWizardStepChange(step.key)}
                 disabled={isCompleting}
               >
@@ -3131,7 +3101,7 @@ export default function TechnicianPortal() {
       </div>
 
       {actionStatus ? (
-        <p style={{ margin: '8px 0 0 0', fontSize: '12px', color: actionStatus.toLowerCase().includes('failed') ? '#b91c1c' : '#166534', fontWeight: 700 }}>
+        <p role="status" style={{ margin: '8px 0 0 0', fontSize: '12px', color: actionStatus.toLowerCase().includes('failed') ? 'var(--status-danger-text)' : 'var(--status-success-text)', fontWeight: 700 }}>
           {actionStatus}
         </p>
       ) : null}

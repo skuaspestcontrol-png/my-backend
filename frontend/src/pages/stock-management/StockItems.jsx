@@ -1,5 +1,6 @@
+import '../../styles/inventoryPresentation.css';
 import '../../styles/glassContent.css';
-import { TableViewport, TablePagination } from '../../components/ui/PortalPrimitives';
+import { TableViewport, TablePagination, ErrorState } from '../../components/ui/PortalPrimitives';
 import StatusBadge from '../../components/ui/StatusBadge';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, Plus, RefreshCcw, Trash2 } from 'lucide-react';
@@ -232,10 +233,8 @@ export default function StockItems() {
     background: theme.colors.surface,
     boxShadow: theme.shadow.sm
   };
-  const stockControlStyle = {
-    minHeight: '40px',
-    height: '40px'
-  };
+  const stockControlHeight = viewportWidth <= 768 ? '44px' : '40px';
+  const stockControlStyle = { minHeight: stockControlHeight, height: stockControlHeight };
   const computeTotalAmount = (bottles, rate, gstPercent) => {
     const bottleCount = Number(bottles || 0);
     const purchaseRate = Number(rate || 0);
@@ -327,7 +326,7 @@ export default function StockItems() {
   };
 
   return (
-    <div className="crm-page crm-section stock-management-page glass-content glass-refined" style={{ display: 'grid', gap: 16 }}>
+    <div className="crm-page crm-section stock-management-page inventory-presentation glass-content glass-refined" style={{ display: 'grid', gap: 16 }}>
       <PageHeader variant="glass"
         kind="stock"
         title="Items"
@@ -340,7 +339,7 @@ export default function StockItems() {
         )}
       />
 
-      {error ? <AppCard><EmptyState title="Stock items error" message={error} /></AppCard> : null}
+      {error ? <AppCard><ErrorState message={error} /></AppCard> : null}
 
       <AppCard title={form.id ? 'Edit Item' : 'Add Item'} className="crm-form-surface glass-surface glass-form-section" style={{ ...panelStyle, ...formCardStyle }} bodyStyle={formBodyStyle}>
         <form className="crm-inline-form" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, minWidth: 0, ...formScrollStyle }}>

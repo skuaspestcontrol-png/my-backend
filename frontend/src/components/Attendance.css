@@ -380,8 +380,8 @@
   width:35px;
   height:35px;
   border-radius:50%;
-  background:var(--att-tone,var(--att-navy));
-  color:#fff;
+  background:color-mix(in srgb,var(--att-tone,var(--att-navy)) 18%,var(--surface-card));
+  color:var(--text-primary);
   font-size:12px;
   font-weight:700;
 }

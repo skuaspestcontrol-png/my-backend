@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { applyBrandingTheme, loadBrandingSettings, pickBrandingSettings, saveBrandingSettings } from '../utils/brandingTheme';
 import { Eye, EyeOff, Bug, Rat, Wind, ScanLine, BrickWall, ArrowRight } from 'lucide-react';
-import { setPortalUser } from '../utils/portalAuth';
+import { getPortalRevision, setPortalUser } from '../utils/portalAuth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const LOGIN_SETTINGS_CACHE_KEY = 'login_public_settings_cache_v1';
@@ -173,6 +173,7 @@ export default function Login() {
       return;
     }
 
+    const revision = getPortalRevision();
     try {
       const response = await axios.post(`${API_BASE_URL}/api/auth/login`, {
         username,
@@ -182,7 +183,7 @@ export default function Login() {
       if (!user) {
         throw new Error('Login succeeded without user context');
       }
-      setPortalUser(user);
+      if (!setPortalUser(user, revision)) throw new Error('Session changed. Please sign in again.');
       if (rememberMe) {
         sessionStorage.setItem('portal_remember_username', username);
       } else {

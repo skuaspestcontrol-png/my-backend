@@ -305,6 +305,7 @@ const ensureSchema = async () => {
 
 let schemaReadyPromise = null;
 const ensureSchemaReady = async () => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (!schemaReadyPromise) {
     schemaReadyPromise = ensureSchema();
   }

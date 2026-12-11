@@ -1,0 +1,46 @@
+.attendance-page > *,
+.hr-leave-workspace,
+.hr-leave-workspace .glass-table-frame {
+  min-width: 0;
+}
+
+:is(.attendance-page, .hr-leave-workspace, .attendance-dialog) :is(button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+.hr-leave-workspace .hr-actions-grid > div,
+.hr-leave-workspace .hr-alloc-grid > :is(div, section) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hr-leave-workspace :is(.hr-history-disclosure, .hr-leave-form-disclosure, .glass-table-frame) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hr-leave-workspace .glass-table-viewport {
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  html[data-theme] body :is(.attendance-page, .hr-leave-workspace, .attendance-dialog) :is(button, input, select, textarea, summary):not([type="hidden"], [type="checkbox"], [type="radio"], [data-column-resize-handle]) {
+    min-height: 44px !important;
+  }
+
+  :is(.attendance-page .att-tabs, .attendance-page .att-date-actions, .hr-leave-workspace, .attendance-dialog) button {
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .attendance-page .att-records-table .att-status-controls button {
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+  }
+}
+
+.att-record-hours {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,3 +1,4 @@
+import { LoadingState, SectionHeader, SummaryCardGrid, TabBar, TableViewport } from '../../components/ui/PortalPrimitives';
 import { formatPortalDate, formatPortalDateTime } from '../../utils/portalDateTime';
 import { formatRupees } from '../../utils/currencyDisplay';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -99,10 +100,9 @@ const emptyForm = {
 
 const styles = {
   page: { display: 'grid', gap: 12, width: '100%', minWidth: 0 },
-  topRow: { display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 10 },
   statCard: {
     border: '1px solid var(--border-soft)',
-    borderRadius: 16,
+    borderRadius: 'var(--portal-panel-radius)',
     background: 'var(--surface-card)',
     padding: 14,
     minHeight: 92,
@@ -114,7 +114,7 @@ const styles = {
   statValue: { margin: 0, fontSize: 24, fontWeight: 900, letterSpacing: '-0.03em', color: 'var(--text-primary)' },
   actionBar: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
   actionButton: {
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 10,
     border: '1px solid var(--border-soft)',
     background: 'var(--surface-elevated)',
@@ -128,7 +128,7 @@ const styles = {
     cursor: 'pointer'
   },
   primaryButton: {
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 10,
     border: 'none',
     background: 'var(--color-primary)',
@@ -142,7 +142,7 @@ const styles = {
     cursor: 'pointer'
   },
   mutedButton: {
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 10,
     border: '1px solid var(--border-soft)',
     background: 'var(--surface-elevated)',
@@ -157,7 +157,7 @@ const styles = {
   },
   tabs: { display: 'flex', gap: 6, flexWrap: 'wrap' },
   tab: {
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 999,
     padding: '0 14px',
     border: '1px solid var(--border-soft)',
@@ -176,14 +176,14 @@ const styles = {
     overflow: 'hidden'
   },
   panelPad: { padding: 16 },
-  grid2: { display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 12, alignItems: 'start' },
+  grid2: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 0.8fr)', gap: 12, alignItems: 'start' },
   grid3: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 },
   fieldGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 },
-  field: { display: 'grid', gap: 5 },
+  field: { display: 'grid', gap: 5, minWidth: 0 },
   label: { fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' },
   input: {
     width: '100%',
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 10,
     border: '1px solid var(--input-border)',
     background: 'var(--input-bg)',
@@ -204,7 +204,7 @@ const styles = {
   },
   select: {
     width: '100%',
-    minHeight: 36,
+    minHeight: 'var(--portal-control-height)',
     borderRadius: 10,
     border: '1px solid var(--input-border)',
     background: 'var(--input-bg)',
@@ -236,7 +236,7 @@ const styles = {
   muted: { color: 'var(--text-secondary)', fontSize: 12, lineHeight: 1.6 },
   helper: {
     border: '1px solid var(--border-soft)',
-    borderRadius: 16,
+    borderRadius: 'var(--portal-panel-radius)',
     background: 'var(--surface-secondary)',
     padding: 14
   }
@@ -855,7 +855,7 @@ export default function WhatsAppMarketing() {
   const canUseManualSelection = form.audience === 'Custom Selected Customers';
 
   return (
-    <div className="whatsapp-marketing-page" style={styles.page}>
+    <div className="whatsapp-marketing-page portal-foundation" style={styles.page}>
       <PageHeader
         title="WhatsApp Marketing"
         subtitle="Run controlled WhatsApp campaigns for festival greetings, offers, reminders, and renewals without leaving the CRM."
@@ -874,19 +874,19 @@ export default function WhatsAppMarketing() {
       />
 
       {message ? (
-        <div className="whatsapp-helper-card" style={styles.helper}>
+        <div role="status" className="whatsapp-helper-card" style={styles.helper}>
           <strong style={{ color: 'var(--text-primary)' }}>Status:</strong> <span style={styles.muted}>{message}</span>
         </div>
       ) : null}
 
-      <div style={styles.topRow}>
+      <SummaryCardGrid className="portal-kpi-grid">
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Total Campaigns</p><p style={styles.statValue}>{stats.totalCampaigns}</p></div>
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Scheduled</p><p style={styles.statValue}>{stats.scheduled}</p></div>
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Sent</p><p style={styles.statValue}>{stats.sent}</p></div>
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Failed</p><p style={styles.statValue}>{stats.failed}</p></div>
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Recipients</p><p style={styles.statValue}>{stats.recipients}</p></div>
         <div className="whatsapp-stat-card" style={styles.statCard}><p style={styles.statLabel}>Opted Out</p><p style={styles.statValue}>{stats.optedOut}</p></div>
-      </div>
+      </SummaryCardGrid>
 
       <div style={styles.actionBar}>
         <button type="button" style={styles.primaryButton} onClick={() => resetForCampaign('Create Campaign')}><Plus size={14} />Create Campaign</button>
@@ -895,20 +895,20 @@ export default function WhatsAppMarketing() {
         <button type="button" style={styles.actionButton} onClick={() => resetForCampaign('Schedule Campaign')}><CalendarClock size={14} />Schedule Campaign</button>
       </div>
 
-      <div style={styles.tabs}>
+      <TabBar style={styles.tabs} revealFocusedTab role="group" aria-label="Campaign sections">
         {tabs.map((tab) => (
-          <button key={tab} type="button" style={{ ...styles.tab, ...(activeTab === tab ? styles.tabActive : null) }} onClick={() => setActiveTab(tab)}>
+          <button key={tab} type="button" style={{ ...styles.tab, ...(activeTab === tab ? styles.tabActive : null) }} aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}>
             {tab}
           </button>
         ))}
-      </div>
+      </TabBar>
 
       {activeTab === 'Campaigns' ? (
-        <div style={styles.grid2}>
+        <div className="portal-split-layout" style={styles.grid2}>
           <div className="whatsapp-panel-card" style={styles.panel}>
             <div style={styles.panelPad}>
               <div style={{ display: 'grid', gap: 10 }}>
-                <div style={styles.fieldGrid}>
+                <div className="portal-field-layout" style={styles.fieldGrid}>
                   <label style={styles.field}>
                     <span style={styles.label}>Campaign Name</span>
                     <input value={form.campaignName} onChange={(event) => updateForm({ campaignName: event.target.value })} style={styles.input} placeholder="Diwali 2026 Greeting" />
@@ -970,21 +970,21 @@ export default function WhatsAppMarketing() {
                   <textarea value={form.message} onChange={(event) => updateForm({ message: event.target.value })} style={styles.textarea} placeholder="Write your campaign message here using {{customer_name}}, {{service_name}}, {{city}}, and similar placeholders." />
                 </label>
 
-                <div style={styles.fieldGrid}>
+                <div className="portal-field-layout" style={styles.fieldGrid}>
                   <label style={styles.field}>
                     <span style={styles.label}>Notes</span>
                     <textarea value={form.notes} onChange={(event) => updateForm({ notes: event.target.value })} style={{ ...styles.textarea, minHeight: 80 }} placeholder="Internal note for the campaign." />
                   </label>
 
                   <div className="whatsapp-helper-card" style={{ ...styles.helper, display: 'grid', gap: 10 }}>
-                    <div style={styles.checkboxRow}>
+                    <label style={styles.checkboxRow}>
                       <input type="checkbox" checked={form.allowDuplicatePhones} onChange={(event) => updateForm({ allowDuplicatePhones: event.target.checked })} />
                       <span style={styles.muted}>Allow duplicate numbers</span>
-                    </div>
-                    <div style={styles.checkboxRow}>
+                    </label>
+                    <label style={styles.checkboxRow}>
                       <input type="checkbox" checked={form.allowOptedOut} onChange={(event) => updateForm({ allowOptedOut: event.target.checked })} />
                       <span style={styles.muted}>Allow opted-out customers</span>
-                    </div>
+                    </label>
                     <div style={styles.checkboxRow}>
                       <CheckCircle2 size={14} color="#15803d" />
                       <span style={styles.muted}>Unique recipients: {dedupedRecipients.uniqueCount}</span>
@@ -1031,7 +1031,7 @@ export default function WhatsAppMarketing() {
                     <div style={styles.muted}>Unique WhatsApp numbers</div>
                   </div>
                 </div>
-                <div style={styles.grid3}>
+                <div className="portal-kpi-grid" style={styles.grid3}>
                   <div className="whatsapp-helper-card" style={styles.helper}><div style={styles.statLabel}>Selected</div><div style={styles.statValue}>{dedupedRecipients.selectedCount}</div></div>
                   <div className="whatsapp-helper-card" style={styles.helper}><div style={styles.statLabel}>Allowed</div><div style={styles.statValue}>{dedupedRecipients.uniqueCount}</div></div>
                   <div className="whatsapp-helper-card" style={styles.helper}><div style={styles.statLabel}>Skipped</div><div style={styles.statValue}>{dedupedRecipients.duplicatesRemoved + dedupedRecipients.optedOutCount}</div></div>
@@ -1082,8 +1082,8 @@ export default function WhatsAppMarketing() {
               </button>
             </div>
 
-            <div style={{ ...styles.tableWrap, marginTop: 12 }}>
-              <table style={styles.table}>
+            <TableViewport label="Campaigns" style={{ ...styles.tableWrap, marginTop: 12 }}>
+<table style={styles.table}>
                 <thead>
                   <tr>
                     <th style={styles.th}>Name</th>
@@ -1109,13 +1109,13 @@ export default function WhatsAppMarketing() {
                   ))}
                 </tbody>
               </table>
-            </div>
+</TableViewport>
           </div>
         </div>
       ) : null}
 
       {activeTab === 'Audience' ? (
-        <div style={styles.grid2}>
+        <div className="portal-split-layout" style={styles.grid2}>
           <div className="whatsapp-panel-card" style={styles.panel}>
             <div style={styles.panelPad}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1136,7 +1136,7 @@ export default function WhatsAppMarketing() {
 
               <div className="whatsapp-helper-card" style={{ ...styles.helper, display: 'grid', gap: 10, marginTop: 12 }}>
                 <div style={{ fontSize: 14, fontWeight: 900, color: 'var(--text-primary)' }}>Smart CRM Segmentation</div>
-                <div style={{ ...styles.fieldGrid, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+                <div className="portal-field-layout" style={{ ...styles.fieldGrid, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
                   <label style={styles.field}><span style={styles.label}>Renewal Window</span><select value={filters.renewalStatus === 'expired' ? 'expired' : filters.renewalDays} onChange={(event) => setFilters((prev) => ({ ...prev, renewalDays: event.target.value === 'expired' ? '' : event.target.value, renewalStatus: event.target.value === 'expired' ? 'expired' : '' }))} style={styles.select}><option value="">Any renewal date</option><option value="7">Next 7 days</option><option value="15">Next 15 days</option><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="expired">Already expired</option></select></label>
                   <label style={styles.field}><span style={styles.label}>Contract Audience</span><select value={filters.contractAudience} onChange={(event) => setFilters((prev) => ({ ...prev, contractAudience: event.target.value }))} style={styles.select}><option value="">Any contract status</option><option value="active">Active contracts</option><option value="expired">Expired contracts</option><option value="expiring">Expiring soon</option><option value="renewed">Renewed contracts</option><option value="without_active">Without active contract</option></select></label>
                   <label style={styles.field}><span style={styles.label}>Outstanding</span><select value={filters.outstandingAudience} onChange={(event) => setFilters((prev) => ({ ...prev, outstandingAudience: event.target.value }))} style={styles.select}><option value="">Any balance</option><option value="outstanding">Outstanding customers</option><option value="overdue">Overdue customers</option></select></label>
@@ -1150,7 +1150,7 @@ export default function WhatsAppMarketing() {
                 </div>
                 <div style={styles.checkboxRow}><ShieldAlert size={14} color="#92400e" /><span style={styles.muted}>Opted-out customers are always excluded. Payment audiences should use transactional or service-reminder templates.</span></div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
+              <div className="portal-field-layout" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
                 {Object.entries(filters).filter(([key]) => !['state', 'contractAudience', 'renewalDays', 'renewalStatus', 'outstandingAudience', 'dormantMonths', 'hasService', 'doesNotHaveService', 'excludeRecentlyContactedDays'].includes(key)).map(([key, value]) => (
                   <label key={key} style={styles.field}>
                     <span style={styles.label}>{key.replace(/([A-Z])/g, ' $1')}</span>
@@ -1164,21 +1164,21 @@ export default function WhatsAppMarketing() {
                 ))}
               </div>
               <div className="whatsapp-helper-card" style={{ ...styles.helper, display: 'grid', gap: 8, marginTop: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><strong>Server Audience Preview</strong><span style={styles.muted}>Updated from CRM data</span></div>
-                <div style={{ ...styles.grid3, gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}><SectionHeader>Server Audience Preview</SectionHeader><span style={styles.muted}>Updated from CRM data</span></div>
+                <div className="portal-kpi-grid" style={{ ...styles.grid3, gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}>
                   {[
                     ['Matched', audiencePreview?.stats?.matched || 0], ['Missing phone', audiencePreview?.stats?.missingPhone || 0], ['Invalid phone', audiencePreview?.stats?.invalidPhone || 0], ['Opted out', audiencePreview?.stats?.optedOut || 0], ['Recent contact', audiencePreview?.stats?.recentlyContacted || 0], ['Final', audiencePreview?.stats?.finalRecipients || 0]
                   ].map(([label, value]) => <div key={label}><div style={styles.statLabel}>{label}</div><div style={{ ...styles.statValue, fontSize: 18 }}>{value}</div></div>)}
                 </div>
                 <div style={styles.actionBar}>
                   <button type="button" style={styles.mutedButton} onClick={async () => { const name = window.prompt('Audience preset name'); if (!name) return; await axios.post(`${API_BASE_URL}/api/whatsapp-marketing/audience-presets`, { name, filters }); await loadData(); setMessage('Audience rules saved.'); }}>Save Audience</button>
-                  {audiencePresets.length ? <select style={{ ...styles.select, width: 220 }} defaultValue="" onChange={(event) => { const preset = audiencePresets.find((row) => row.id === event.target.value); if (preset) setFilters({ ...emptyFilters, ...preset.filters }); }}><option value="">Load saved audience</option>{audiencePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select> : null}
+                  {audiencePresets.length ? <select aria-label="Load saved audience" style={{ ...styles.select, width: 220 }} defaultValue="" onChange={(event) => { const preset = audiencePresets.find((row) => row.id === event.target.value); if (preset) setFilters({ ...emptyFilters, ...preset.filters }); }}><option value="">Load saved audience</option>{audiencePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select> : null}
                 </div>
               </div>
             </div>
 
-            <div style={styles.tableWrap}>
-              <table style={styles.table}>
+            <TableViewport label="Filtered recipients" style={styles.tableWrap}>
+<table style={styles.table}>
                 <thead>
                   <tr>
                     <th style={{ ...styles.th, width: 54 }}>Select</th>
@@ -1197,7 +1197,7 @@ export default function WhatsAppMarketing() {
                   {filteredCustomers.map((customer) => (
                     <tr key={customer._marketingId}>
                       <td style={styles.td}>
-                        <input type="checkbox" checked={selectedIds.includes(customer._marketingId)} onChange={() => toggleSelected(customer._marketingId)} />
+                        <input type="checkbox" aria-label={`Select ${customer.marketingDisplayName}`} checked={selectedIds.includes(customer._marketingId)} onChange={() => toggleSelected(customer._marketingId)} />
                       </td>
                       <td style={styles.td}>
                         <div style={{ fontWeight: 800, color: 'var(--text-primary)' }}>{customer.marketingDisplayName}</div>
@@ -1224,7 +1224,7 @@ export default function WhatsAppMarketing() {
                   ))}
                 </tbody>
               </table>
-            </div>
+</TableViewport>
           </div>
 
           <div style={{ display: 'grid', gap: 12 }}>
@@ -1267,8 +1267,8 @@ export default function WhatsAppMarketing() {
                 <button type="button" style={styles.mutedButton} onClick={loadData}>Refresh</button>
               </div>
 
-              <div style={{ ...styles.tableWrap, marginTop: 12 }}>
-                <table style={styles.table}>
+              <TableViewport label="WhatsApp message activity" style={{ ...styles.tableWrap, marginTop: 12 }}>
+<table style={styles.table}>
                   <thead>
                     <tr>
                       <th style={styles.th}>Campaign</th>
@@ -1296,7 +1296,7 @@ export default function WhatsAppMarketing() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+</TableViewport>
             </div>
           </div>
 
@@ -1304,8 +1304,8 @@ export default function WhatsAppMarketing() {
             <div style={styles.panelPad}>
               <div style={{ fontSize: 18, fontWeight: 900, color: 'var(--text-primary)' }}>Delivery Logs</div>
               <p style={styles.muted}>These are the underlying WhatsApp sends created through the centralized sender.</p>
-              <div style={{ ...styles.tableWrap, marginTop: 12 }}>
-                <table style={styles.table}>
+              <TableViewport label="WhatsApp opt-outs" style={{ ...styles.tableWrap, marginTop: 12 }}>
+<table style={styles.table}>
                   <thead>
                     <tr>
                       <th style={styles.th}>Time</th>
@@ -1327,14 +1327,14 @@ export default function WhatsAppMarketing() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+</TableViewport>
             </div>
           </div>
         </div>
       ) : null}
 
       {loading ? (
-        <div className="whatsapp-helper-card" style={styles.helper}>Loading WhatsApp marketing data...</div>
+        <LoadingState message="Loading WhatsApp marketing data..." />
       ) : null}
     </div>
   );

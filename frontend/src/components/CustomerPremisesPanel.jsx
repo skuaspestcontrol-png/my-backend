@@ -1,3 +1,4 @@
+import { SectionHeader, LoadingState } from './ui/PortalPrimitives';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Check, MapPin, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
@@ -105,7 +106,7 @@ const styles = {
   iconBtn: { width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border-soft)', background: 'var(--surface-card-elevated)', color: 'var(--text-primary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
   addBtn: { minHeight: 34, borderRadius: 8, border: '1px solid var(--color-primary)', background: 'var(--color-primary)', color: '#fff', padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800, cursor: 'pointer' },
   form: { border: '1px solid var(--color-border)', borderRadius: 10, padding: 10, display: 'grid', gap: 10, background: 'var(--surface-secondary)' },
-  formGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 },
+  formGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 8 },
   label: { display: 'grid', gap: 4, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' },
   input: { minHeight: 36, borderRadius: 8, border: '1px solid var(--border-soft)', background: 'var(--input-bg)', padding: '0 9px', fontSize: 13, fontWeight: 400, color: 'var(--text-primary)' },
   select: { minHeight: 36, borderRadius: 8, border: '1px solid var(--border-soft)', background: 'var(--input-bg)', padding: '0 9px', fontSize: 13, fontWeight: 400, color: 'var(--text-primary)' },
@@ -415,7 +416,7 @@ export default function CustomerPremisesPanel({
     <section className="customer-premises-panel glass-detail-section" style={styles.wrap}>
       <div style={styles.head}>
         <div>
-          <h3 style={styles.title}>Shipping Addresses</h3>
+          <SectionHeader style={styles.title}>Shipping Addresses</SectionHeader>
           <p style={styles.sub}>{customerId ? 'Manage shipping addresses.' : 'Main shipping address will become the default premise after saving.'}</p>
         </div>
         <button type="button" style={styles.addBtn} onClick={beginAdd}>
@@ -438,10 +439,10 @@ export default function CustomerPremisesPanel({
                 </div>
                 <div style={styles.actions}>
                   {customerId ? (
-                    <button type="button" style={styles.iconBtn} onClick={() => beginEdit(normalized)} title="Edit premise"><Pencil size={14} /></button>
+                    <button type="button" style={styles.iconBtn} onClick={() => beginEdit(normalized)} title="Edit premise" aria-label={`Edit ${normalized.premiseLabel || "premise"}`}><Pencil size={14} /></button>
                   ) : null}
                   {customerId && !normalized.isDefault ? (
-                    <button type="button" style={styles.iconBtn} onClick={() => deletePremise(normalized)} title="Delete premise"><Trash2 size={14} /></button>
+                    <button type="button" style={styles.iconBtn} onClick={() => deletePremise(normalized)} title="Delete premise" aria-label={`Delete ${normalized.premiseLabel || "premise"}`}><Trash2 size={14} /></button>
                   ) : null}
                 </div>
               </div>
@@ -458,7 +459,7 @@ export default function CustomerPremisesPanel({
         })}
       </div>
 
-      {loading ? <p style={styles.text}>Loading premises...</p> : null}
+      {loading ? <LoadingState message="Loading premises..." /> : null}
 
       {editingId ? (
         <div className="customer-premises-form crm-form-surface" style={styles.form}>

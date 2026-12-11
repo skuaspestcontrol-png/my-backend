@@ -5,7 +5,9 @@ const { query: dbQuery, getConnection } = require('../lib/db');
 
 const router = express.Router();
 
-const dataDir = path.join(__dirname, '..', 'data');
+const { resolveRuntimeDataDir } = require('../lib/runtimeData');
+const configuredDataDir = Boolean(String(process.env.DATA_DIR || process.env.PERSISTENT_DATA_DIR || '').trim());
+const dataDir = resolveRuntimeDataDir(path.dirname(__dirname));
 const storageDataDir = path.join(__dirname, '..', '..', 'storage', 'data');
 const jsonPaths = {
   leads: [path.join(dataDir, 'leads.json'), path.join(storageDataDir, 'leads.json')],
@@ -269,10 +271,14 @@ const ensureSchema = async () => {
 };
 let schemaReadyPromise = null;
 const ensureSchemaReady = async () => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (!schemaReadyPromise) schemaReadyPromise = ensureSchema();
   return schemaReadyPromise;
 };
-const loadJsonSource = (key) => readJsonCandidates(jsonPaths[key] || []);
+const loadJsonSource = (key) => {
+  const paths = jsonPaths[key] || [];
+  return readJsonCandidates(configuredDataDir ? paths.slice(0, 1) : paths);
+};
 const queryRows = async (sql, params = []) => {
   try {
     const rows = await dbQuery(sql, params);
@@ -408,6 +414,7 @@ const writeTargetAudit = async (client = { query: dbQuery }, { action = 'saved',
   } catch (_error) {}
 };
 const syncSalesTargetEmployeeFields = async (rows = [], lookup = null) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (!lookup || !Array.isArray(rows) || rows.length === 0) return;
   const columns = await getColumns('sales_targets');
   const hasSalesPersonId = columns.has('sales_person_id');

@@ -7,10 +7,10 @@
 }
 
 .sales-performance-page .crm-card {
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--portal-panel-radius);
+  background: var(--ui-card);
+  box-shadow: var(--ui-shadow);
   overflow: hidden;
 }
 
@@ -120,7 +120,7 @@
 
 .sales-performance-page .sales-performance-table tbody .sticky-sales-person {
   z-index: 3 !important;
-  background: #fff !important;
+  background: var(--table-row-bg) !important;
 }
 
 .sales-dashboard-page .sales-matrix-scroll table {
@@ -141,7 +141,7 @@
   position: sticky !important;
   left: 0 !important;
   z-index: 3 !important;
-  background: #fff !important;
+  background: var(--table-row-bg) !important;
 }
 
 .sales-dashboard-page .sales-matrix-table thead .table-sticky-first {
@@ -161,7 +161,7 @@
 
 .sales-dashboard-page .sales-matrix-table tbody .table-sticky-first {
   z-index: 2 !important;
-  background: #fff !important;
+  background: var(--table-row-bg) !important;
   box-shadow: 8px 0 12px rgba(15, 23, 42, 0.04) !important;
   border-right: 1px solid rgba(148, 163, 184, 0.18) !important;
 }

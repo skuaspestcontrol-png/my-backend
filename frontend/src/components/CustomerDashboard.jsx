@@ -1,6 +1,8 @@
+import usePortalOverlay from '../hooks/usePortalOverlay';
+import { readPortalHandoff } from '../utils/portalHandoff';
 import { formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
-import { TablePagination, TableViewport, TableToolbar } from './ui/PortalPrimitives';
+import { TabBar, TablePagination, TableViewport, TableToolbar } from './ui/PortalPrimitives';
 import AppButton from './ui/AppButton';
 import EmptyState from './ui/EmptyState';
 import { LoadingState, ErrorState } from './ui/PortalPrimitives';
@@ -51,49 +53,7 @@ const normalizeApiBase = (value = '') => {
 };
 
 const API_BASE_URL = normalizeApiBase(import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL);
-const CUSTOMER_DASHBOARD_CACHE_KEY = 'skuasmaster-customer-dashboard-cache-v1';
 const CUSTOMERS_SORT_STORAGE_KEY = 'customers_sort_direction_v1';
-
-const readCustomerDashboardCache = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(CUSTOMER_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-      payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-      duplicateSummary: parsed.duplicateSummary || null,
-      duplicateRows: Array.isArray(parsed.duplicateRows) ? parsed.duplicateRows : [],
-      possibleDuplicateIds: Array.isArray(parsed.possibleDuplicateIds) ? parsed.possibleDuplicateIds : [],
-      visibleColumns: Array.isArray(parsed.visibleColumns) ? parsed.visibleColumns : null,
-      updatedAt: Number(parsed.updatedAt || 0) || 0
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeCustomerDashboardCache = (snapshot = {}) => {
-  if (typeof window === 'undefined') return;
-  try {
-    const current = readCustomerDashboardCache() || {};
-    window.sessionStorage.setItem(CUSTOMER_DASHBOARD_CACHE_KEY, JSON.stringify({
-      customers: Array.isArray(snapshot.customers) ? snapshot.customers : (Array.isArray(current.customers) ? current.customers : []),
-      invoices: Array.isArray(snapshot.invoices) ? snapshot.invoices : (Array.isArray(current.invoices) ? current.invoices : []),
-      payments: Array.isArray(snapshot.payments) ? snapshot.payments : (Array.isArray(current.payments) ? current.payments : []),
-      duplicateSummary: snapshot.duplicateSummary || current.duplicateSummary || null,
-      duplicateRows: Array.isArray(snapshot.duplicateRows) ? snapshot.duplicateRows : (Array.isArray(current.duplicateRows) ? current.duplicateRows : []),
-      possibleDuplicateIds: Array.isArray(snapshot.possibleDuplicateIds) ? snapshot.possibleDuplicateIds : (Array.isArray(current.possibleDuplicateIds) ? current.possibleDuplicateIds : []),
-      visibleColumns: Array.isArray(snapshot.visibleColumns) ? snapshot.visibleColumns : (Array.isArray(current.visibleColumns) ? current.visibleColumns : null),
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore storage failures in restricted browsers.
-  }
-};
 
 const getApiErrorMessage = (error, fallback) => (
   error?.response?.data?.error
@@ -403,19 +363,6 @@ const shell = {
   customerNameStack: { display: 'grid', gap: '1px', minWidth: 0 },
   customerNamePrimary: { fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   customerNameMobile: { fontSize: '9px', fontWeight: 600, color: 'var(--text-secondary)', lineHeight: 1.2, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  rowActionButton: {
-    border: '1px solid var(--border)',
-    background: 'var(--surface-card-elevated)',
-    color: 'var(--text-primary)',
-    borderRadius: '4px',
-    minWidth: '68px',
-    minHeight: '30px',
-    padding: '0 10px',
-    fontSize: '12px',
-    lineHeight: 1.2,
-    fontWeight: 700,
-    cursor: 'pointer'
-  },
   checkboxWrap: { width: '40px', textAlign: 'center' },
   checkbox: { width: '16px', height: '16px', accentColor: 'var(--color-primary)' },
   menu: { position: 'fixed', background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: '8px', width: '170px', boxShadow: '0 8px 18px rgba(15,23,42,0.1)', zIndex: 1200, overflow: 'hidden', padding: 0 },
@@ -656,12 +603,11 @@ const sanitizeCustomerRows = (rows) => (Array.isArray(rows) ? rows.filter(isCust
 export default function CustomerDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const cachedCustomerState = useMemo(() => readCustomerDashboardCache(), []);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [customerLoadState, setCustomerLoadState] = useState('ready');
-  const [customers, setCustomers] = useState(() => cachedCustomerState?.customers || []);
-  const [invoices, setInvoices] = useState(() => cachedCustomerState?.invoices || []);
-  const [payments, setPayments] = useState(() => cachedCustomerState?.payments || []);
+  const [customers, setCustomers] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [moreMenuPosition, setMoreMenuPosition] = useState(null);
@@ -669,9 +615,9 @@ export default function CustomerDashboard() {
   const [showCustomize, setShowCustomize] = useState(false);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [showDuplicateReport, setShowDuplicateReport] = useState(false);
-  const [duplicateSummary, setDuplicateSummary] = useState(() => cachedCustomerState?.duplicateSummary || null);
-  const [duplicateRows, setDuplicateRows] = useState(() => cachedCustomerState?.duplicateRows || []);
-  const [possibleDuplicateIds, setPossibleDuplicateIds] = useState(() => cachedCustomerState?.possibleDuplicateIds || []);
+  const [duplicateSummary, setDuplicateSummary] = useState(null);
+  const [duplicateRows, setDuplicateRows] = useState([]);
+  const [possibleDuplicateIds, setPossibleDuplicateIds] = useState([]);
   const [showPossibleDuplicatesOnly, setShowPossibleDuplicatesOnly] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [whatsappComposer, setWhatsappComposer] = useState({ open: false, customer: null, previewData: null, recipientName: '', recipientPhone: '', recipientType: 'Customer' });
@@ -693,9 +639,6 @@ export default function CustomerDashboard() {
   const [customerSearchInput, setCustomerSearchInput] = useState('');
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [visibleColumns, setVisibleColumns] = useState(() => {
-    if (Array.isArray(cachedCustomerState?.visibleColumns) && cachedCustomerState.visibleColumns.length > 0) {
-      return cachedCustomerState.visibleColumns;
-    }
     const saved = localStorage.getItem('customers_visible_columns');
     return saved ? JSON.parse(saved) : defaultVisibleColumns;
   });
@@ -805,7 +748,6 @@ export default function CustomerDashboard() {
       setCustomers(nextCustomers);
       setCustomerLoadState('ready');
       if (!options.preserveSelection) setSelectedIds([]);
-      writeCustomerDashboardCache({ customers: nextCustomers, visibleColumns });
     } catch (error) {
       console.error('Failed to load customers', error);
       setCustomerLoadState('error');
@@ -827,12 +769,6 @@ export default function CustomerDashboard() {
       setDuplicateSummary(nextSummary);
       setDuplicateRows(nextRows);
       setPossibleDuplicateIds(nextIds);
-      writeCustomerDashboardCache({
-        duplicateSummary: nextSummary,
-        duplicateRows: nextRows,
-        possibleDuplicateIds: nextIds,
-        visibleColumns
-      });
     } catch (error) {
       console.error('Failed to load duplicate report', error);
       setDuplicateSummary(null);
@@ -910,11 +846,6 @@ export default function CustomerDashboard() {
       const nextPayments = Array.isArray(paymentsRes.data) ? paymentsRes.data : [];
       setInvoices(nextInvoices);
       setPayments(nextPayments);
-      writeCustomerDashboardCache({
-        invoices: nextInvoices,
-        payments: nextPayments,
-        visibleColumns
-      });
       return true;
     } catch (error) {
       console.error('Failed to load customer transactions', error);
@@ -962,7 +893,7 @@ export default function CustomerDashboard() {
   }, { enabled: !showModal && !showImportWizard });
 
   useEffect(() => {
-    const incomingState = location.state;
+    const incomingState = readPortalHandoff(location.state);
     if (!incomingState || !incomingState.openNewCustomer) return;
 
     setEditingId(null);
@@ -976,7 +907,6 @@ export default function CustomerDashboard() {
 
   useEffect(() => {
     localStorage.setItem('customers_visible_columns', JSON.stringify(visibleColumns));
-    writeCustomerDashboardCache({ visibleColumns });
   }, [visibleColumns]);
 
   useEffect(() => {
@@ -2103,6 +2033,9 @@ export default function CustomerDashboard() {
     setHistoryLoading(false);
     setHistoryProfitLoading(false);
   };
+  const historyDialog = useRef(null);
+  usePortalOverlay(showHistory, historyDialog, closeCustomerHistory);
+
 
   const closeModal = () => {
     if (isSaving) return;
@@ -2834,7 +2767,7 @@ export default function CustomerDashboard() {
   };
 
   return (
-    <section className="crm-page crm-section customer-dashboard-page glass-content glass-refined" style={shell.page}>
+    <section className="crm-page crm-section customer-dashboard-page sales-customer-page glass-content glass-refined" style={shell.page}>
       <div className="portal-page-toolbar glass-header" data-page-toolbar="true" style={topbarStyle}>
         <div className="portal-page-title-slot" style={shell.titleWrap}>
           <PageHeaderTitle kind="customers" title="Active Customers" subtitle="Manage customer contacts, addresses and service premises." />
@@ -3066,22 +2999,17 @@ export default function CustomerDashboard() {
                           ? { ...shell.cell, ...shell.nameCell, ...shell.cellClamp, ...getColumnStyle(column.key) }
                         : { ...shell.cell, ...shell.cellClamp, ...getColumnStyle(column.key) }
                     }
-                    onClick={
-                      column.key === 'name' || column.key === 'companyName'
-                        ? () => openCustomerHistory(customer)
-                        : undefined
-                    }
                     title={String(handleCellValue(customer, column.key) || '')}
                   >
-                    {column.key === 'name' ? (
-                      <div className="glass-record-name">
-                        <div className="glass-record-label">{isMobile ? (
-<div style={shell.customerNameStack}>
-                        <div style={shell.customerNamePrimary}>{handleCellValue(customer, column.key)}</div>
-                        <div style={shell.customerNameMobile}>{formatIndianMobileNumber(customer.mobileNumber || customer.workPhone || '') || '-'}</div>
-                      </div>
-                        ) : handleCellValue(customer, column.key)}</div>
-                      </div>
+                    {column.key === 'name' || (column.key === 'companyName' && handleCellValue(customer, column.key)) ? (
+                      <button type="button" className="sales-record-link glass-record-label" onClick={() => openCustomerHistory(customer)}>
+                        {handleCellValue(customer, column.key)}
+                        {isMobile && column.key === 'name' ? (
+                          <span style={{ ...shell.customerNameMobile, display: 'block' }}>
+                            {formatIndianMobileNumber(customer.mobileNumber || customer.workPhone || '') || '-'}
+                          </span>
+                        ) : null}
+                      </button>
                     ) : column.key === 'segment' && handleCellValue(customer, column.key) && handleCellValue(customer, column.key) !== '-' ? (
                       <StatusBadge status="info">{handleCellValue(customer, column.key)}</StatusBadge>
                     ) : handleCellValue(customer, column.key)}
@@ -3089,10 +3017,10 @@ export default function CustomerDashboard() {
                 ))}
                 <td style={{ ...shell.cell, whiteSpace: 'nowrap' }}>
                   <div className="glass-row-actions">
-                  <button
+                  <AppButton
                     type="button"
                     className="customer-row-edit-button glass-row-action"
-                    style={{ ...shell.rowActionButton, marginRight: '8px' }}
+                    variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }} iconLeft={<Pencil size={16} aria-hidden="true" />}
                     onClick={() => {
                       setEditingId(customer._id);
                       setForm(mapCustomerToForm(customer));
@@ -3100,16 +3028,16 @@ export default function CustomerDashboard() {
                       setShowModal(true);
                     }}
                   >
-                    <Pencil size={12} aria-hidden="true" />Edit
-                  </button>
-                  <button
+                    Edit
+                  </AppButton>
+                  <AppButton
                     type="button"
                     className="customer-row-delete-button glass-row-action glass-row-action--danger"
-                    style={shell.rowActionButton}
+                    variant="danger" style={{ minHeight: 'var(--portal-touch-target, 44px)' }} iconLeft={<Trash2 size={16} aria-hidden="true" />}
                     onClick={() => deleteOneCustomer(customer._id)}
                   >
-                    <Trash2 size={12} aria-hidden="true" />Delete
-                  </button>
+                    Delete
+                  </AppButton>
                   </div>
                 </td>
               </tr>
@@ -3146,10 +3074,10 @@ export default function CustomerDashboard() {
 
       {showHistory ? (
         createPortal(<div style={shell.historyOverlay}>
-          <div className="crm-modal-surface glass-dialog glass-refined-dialog" role="dialog" aria-modal="true" style={historyModalStyle}>
+          <div ref={historyDialog} tabIndex={-1} className="crm-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" role="dialog" aria-modal="true" aria-labelledby="sales-customer-history-title" style={historyModalStyle}>
             <div className="crm-modal-surface-header glass-dialog-header" style={historyHeaderStyle}>
               <div>
-                <h3 style={historyTitleTinyStyle}>
+                <h3 id="sales-customer-history-title" className="sales-detail-heading" style={historyTitleTinyStyle}>
                   {selectedHistoryCustomer?.displayName || selectedHistoryCustomer?.name || 'Customer History'}
                 </h3>
                 <p style={shell.historySubTitle}>
@@ -3157,9 +3085,9 @@ export default function CustomerDashboard() {
                 </p>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
+                <AppButton
                   type="button"
-                  style={shell.cancelButton}
+                  variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
                   onClick={() => {
                     if (!selectedHistoryCustomer?._id) return;
                     setEditingId(selectedHistoryCustomer._id);
@@ -3170,39 +3098,39 @@ export default function CustomerDashboard() {
                   }}
                 >
                   Edit
-                </button>
+                </AppButton>
                 <CRMModalCloseButton type="button" style={shell.historyClose} onClick={closeCustomerHistory} aria-label="Close history" />
               </div>
             </div>
             <div className="crm-modal-surface-body glass-dialog-body" style={shell.historyBody}>
-              <div className="glass-detail-tabs" style={shell.historyTabs}>
+              <TabBar role="group" aria-label="Customer details sections" className="glass-detail-tabs" style={shell.historyTabs}>
                 <button
                   type="button"
                   style={historyTab === 'overview' ? { ...shell.historyTabBtn, ...shell.historyTabBtnActive } : shell.historyTabBtn}
-                  onClick={() => setHistoryTab('overview')}
+                  aria-pressed={historyTab === 'overview'} onClick={() => setHistoryTab('overview')}
                 >
                   Overview
                 </button>
                 <button
                   type="button"
                   style={historyTab === 'transactions' ? { ...shell.historyTabBtn, ...shell.historyTabBtnActive } : shell.historyTabBtn}
-                  onClick={() => setHistoryTab('transactions')}
+                  aria-pressed={historyTab === 'transactions'} onClick={() => setHistoryTab('transactions')}
                 >
                   Transactions
                 </button>
                 <button
                   type="button"
                   style={historyTab === 'profit-cost' ? { ...shell.historyTabBtn, ...shell.historyTabBtnActive } : shell.historyTabBtn}
-                  onClick={() => setHistoryTab('profit-cost')}
+                  aria-pressed={historyTab === 'profit-cost'} onClick={() => setHistoryTab('profit-cost')}
                 >
                   Profit & Cost
                 </button>
-              </div>
+              </TabBar>
 
               {historyLoading ? (
-                <p className="glass-empty-state" style={shell.historyEmpty}>Loading customer history...</p>
+                <LoadingState message="Loading customer history..." />
               ) : historyTab === 'profit-cost' && historyProfitLoading ? (
-                <p className="glass-empty-state" style={shell.historyEmpty}>Loading profit and cost summary...</p>
+                <LoadingState message="Loading profit and cost summary..." />
               ) : historyTab === 'profit-cost' && historyProfitError ? (
                 <p style={{ ...shell.historyEmpty, color: '#dc2626', fontWeight: 700 }}>{historyProfitError}</p>
               ) : historyTab === 'profit-cost' ? (
@@ -3371,7 +3299,7 @@ export default function CustomerDashboard() {
                       <h4 style={shell.historySectionTitle}>Invoices</h4>
                     </div>
                     {historyInvoicesSorted.length === 0 ? (
-                      <p className="glass-empty-state" style={shell.historyEmpty}>No invoices found for this customer.</p>
+                      <EmptyState title="No invoices found for this customer." />
                     ) : (
                       <div style={shell.historyTableWrap}>
                         <table className="portal-data-table glass-detail-table" style={shell.historyTable}>
@@ -3415,7 +3343,7 @@ export default function CustomerDashboard() {
                       <h4 style={shell.historySectionTitle}>Customer Payments</h4>
                     </div>
                     {historyPaymentsSorted.length === 0 ? (
-                      <p className="glass-empty-state" style={shell.historyEmpty}>No payments found for this customer.</p>
+                      <EmptyState title="No payments found for this customer." />
                     ) : (
                       <div style={shell.historyTableWrap}>
                         <table className="portal-data-table glass-detail-table" style={shell.historyTable}>
@@ -3454,13 +3382,13 @@ export default function CustomerDashboard() {
 
       {showModal ? createPortal(
         <div className="skuas-customer-form-overlay" style={modalOverlayStyle}>
-          <CRMFormModal className="customer-modal-surface glass-dialog glass-refined-dialog" style={modalStyle}
+          <CRMFormModal className="customer-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" style={modalStyle}
   title={editingId ? 'Edit Customer' : 'New Customer'} icon={UserRoundPlus}
   subtitle="Manage customer contacts, addresses and service premises."
   onClose={closeModal} onSubmit={handleSubmit} validateStep={validateCustomerStep} busy={isSaving} error={saveError}
-  cancelAction={<button
+  cancelAction={<AppButton
                 type="button"
-                style={shell.cancelButton}
+                variant="outline"
                 onClick={() => {
                   setShowModal(false);
                   setEditingId(null);
@@ -3470,9 +3398,9 @@ export default function CustomerDashboard() {
                 }}
               >
                 Cancel
-              </button>} submitAction={<button data-modal-primary="true" type="submit" style={shell.saveButton} disabled={isSaving}>
+              </AppButton>} submitAction={<AppButton data-modal-primary="true" type="submit" variant="primary" disabled={isSaving}>
                 {isSaving ? 'Saving...' : editingId ? 'Update Customer' : 'Save Customer'}
-              </button>}>
+              </AppButton>}>
   <CRMFormStep title="Basic Information" description="Company and primary contact details" icon={Building2}>
     <p className="crm-wizard-hint">Enter a company name or contact person. A 10-digit mobile number is required.</p>
 
@@ -3496,8 +3424,7 @@ export default function CustomerDashboard() {
                   Commercial
                 </label>
               </div></CRMFormField>
-<CRMFormField label="Company Name"><input
-                style={shell.input}
+<CRMFormField label="Company Name"><input className="crm-input"
                 value={form.companyName}
                 onChange={(event) =>
                   setForm((prev) => ({
@@ -3506,8 +3433,7 @@ export default function CustomerDashboard() {
                   }))
                 }
               /></CRMFormField>
-<CRMFormField label="Contact Person Name"><input
-                style={shell.input}
+<CRMFormField label="Contact Person Name"><input className="crm-input"
                 value={form.contactPersonName}
                 onChange={(event) =>
                   setForm((prev) => ({
@@ -3516,8 +3442,7 @@ export default function CustomerDashboard() {
                   }))
                 }
               /></CRMFormField>
-<CRMFormField label="Display Name"><select
-                  style={shell.input}
+<CRMFormField label="Display Name"><select className="crm-select"
                   value={displayNameOptions.includes(form.displayName) ? form.displayName : (displayNameOptions[0] || '')}
                   onChange={(event) => setForm((prev) => ({ ...prev, displayName: event.target.value }))}
                 >
@@ -3599,8 +3524,7 @@ export default function CustomerDashboard() {
                 inputMode="numeric"
                 onChange={(event) => setForm((prev) => ({ ...prev, altNumber: toTenDigitNumber(event.target.value) }))}
               /></CRMFormField>
-<CRMFormField label="Email Id"><input
-                style={shell.input}
+<CRMFormField label="Email Id"><input className="crm-input"
                 type="email"
                 value={form.emailId}
                 onChange={(event) => setForm((prev) => ({ ...prev, emailId: event.target.value }))}

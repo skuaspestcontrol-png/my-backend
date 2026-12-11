@@ -1,0 +1,16 @@
+.portal-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--portal-space-2, 8px);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  position: relative;
+}
+
+@media (max-width: 767px) {
+  .portal-page-actions {
+    justify-content: flex-start;
+  }
+}

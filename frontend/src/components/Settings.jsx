@@ -1,3 +1,8 @@
+import '../styles/settingsPresentation.css';
+import AppButton from './ui/AppButton';
+import { FormField, ResponsiveFormGrid } from './ui/PortalPrimitives';
+import { CRMFormActions } from './ui/CRMForm';
+import { PageHeaderActions, PageHeaderTitle } from './ui/PageHeader';
 import { formatRupees } from '../utils/currencyDisplay';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
@@ -29,7 +34,6 @@ import { useColumnResize } from './table/useColumnResize';
 import { buildPortalAuthHeaders } from '../utils/portalAuth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const SETTINGS_CACHE_KEY = 'settings_page_cache_v1';
 const currentInvoiceYear = new Date().getFullYear();
 const currentInvoiceYearShort = String(currentInvoiceYear).slice(-2);
 const defaultGstInvoicePrefix = `SPC/${currentInvoiceYear}/`;
@@ -325,33 +329,6 @@ const defaultForm = {
   brandingAccentColor: '#EF4444'
 };
 
-const readSettingsCache = () => {
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      form: parsed.form || null,
-      quotationPrefix: parsed.quotationPrefix || {}
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeSettingsCache = (form, quotationPrefix = {}) => {
-  try {
-    window.sessionStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify({
-      form: form || null,
-      quotationPrefix: quotationPrefix || {},
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage failures.
-  }
-};
-
 const shell = {
   page: {
     display: 'grid',
@@ -579,7 +556,6 @@ const shell = {
     padding: '0 12px',
     cursor: 'pointer'
   },
-  tinyButtonGhost: { border: '1px solid var(--border-soft)', background: 'var(--surface-card-elevated)', color: 'var(--text-primary)' },
   hint: { margin: 0, color: 'var(--text-muted)', fontSize: '11px', fontWeight: 700 },
   divider: { borderTop: '1px solid var(--border)', margin: '2px 0' },
   inlineActionRow: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto auto', alignItems: 'end', gap: '10px' },
@@ -778,9 +754,8 @@ const getSectionCompletion = (form, securityForm) => {
 
 export default function Settings({ modalMode = false }) {
   const flatSections = useMemo(() => sectionGroups.flatMap((group) => group.items), []);
-  const [cachedSettings] = useState(() => readSettingsCache());
-  const [form, setForm] = useState(() => cachedSettings?.form || defaultForm);
-  const [initialForm, setInitialForm] = useState(() => cachedSettings?.form || defaultForm);
+  const [form, setForm] = useState(defaultForm);
+  const [initialForm, setInitialForm] = useState(defaultForm);
   const [status, setStatus] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [activeSection, setActiveSection] = useState(flatSections[0].key);
@@ -846,17 +821,13 @@ export default function Settings({ modalMode = false }) {
 
     const loadSettings = async () => {
       try {
-        if (cachedSettings?.form) {
-          setForm(cachedSettings.form);
-          setInitialForm(cachedSettings.form);
-        }
-        const [res, quotationPrefixRes] = await Promise.all([
+        const [res, prefixResponse] = await Promise.all([
           axios.get(`${API_BASE_URL}/api/settings`),
           axios.get(`${API_BASE_URL}/api/settings/quotation-prefixes`).catch(() => ({ data: {} }))
         ]);
         if (!active) return;
         const data = res.data || {};
-        const quotationPrefix = quotationPrefixRes.data || {};
+        const quotationPrefix = prefixResponse?.data || {};
 
         const gstCompanyName = String(data.gstCompanyName || '').trim();
         const gstBillingAddress = String(data.gstBillingAddress || '').trim();
@@ -1003,7 +974,6 @@ export default function Settings({ modalMode = false }) {
 
         setForm(next);
         setInitialForm(next);
-        writeSettingsCache(next, quotationPrefix);
         setSecurityForm(defaultSecurityForm);
         setStatus('Settings ready');
         applyBrandingTheme(next);
@@ -1018,12 +988,12 @@ export default function Settings({ modalMode = false }) {
     return () => {
       active = false;
     };
-  }, [cachedSettings]);
+  }, []);
 
   const statusTone = useMemo(() => {
     const raw = String(status || '').toLowerCase();
-    if (raw.includes('could not') || raw.includes('failed')) return { color: '#dc2626' };
-    if (raw.includes('saved')) return { color: 'var(--sky-deep)' };
+    if (raw.includes('could not') || raw.includes('failed')) return { color: 'var(--status-danger-text)' };
+    if (raw.includes('saved')) return { color: 'var(--status-success-text)' };
     return { color: 'var(--muted)' };
   }, [status]);
 
@@ -1410,7 +1380,6 @@ export default function Settings({ modalMode = false }) {
       };
       setForm(saved);
       setInitialForm(saved);
-      writeSettingsCache(saved, quotationPrefixRes.data || {});
       setSecurityForm(defaultSecurityForm);
       localStorage.setItem('invoice_visible_columns', JSON.stringify(saved.invoiceVisibleColumns));
       localStorage.setItem('invoice_sync_tick', String(Date.now()));
@@ -1448,16 +1417,16 @@ export default function Settings({ modalMode = false }) {
             ) : null}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button type="button" style={shell.tinyButton} onClick={() => inputRef.current?.click()}>
+            <AppButton variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }} onClick={() => inputRef.current?.click()}>
               Upload
-            </button>
-            <button
-              type="button"
-              style={{ ...shell.tinyButton, ...shell.tinyButtonGhost }}
+            </AppButton>
+            <AppButton
+              variant="outline"
+              style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
               onClick={() => updateField(fieldKey, '')}
             >
               Clear
-            </button>
+            </AppButton>
             <input
               ref={inputRef}
               type="file"
@@ -1492,16 +1461,16 @@ export default function Settings({ modalMode = false }) {
                 ) : null}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <button type="button" style={shell.tinyButton} onClick={() => logoInputRef.current?.click()}>
+                <AppButton variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }} onClick={() => logoInputRef.current?.click()}>
                   Upload
-                </button>
-                <button
-                  type="button"
-                  style={{ ...shell.tinyButton, ...shell.tinyButtonGhost }}
+                </AppButton>
+                <AppButton
+                  variant="outline"
+                  style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
                   onClick={() => updateField('dashboardImageUrl', '')}
                 >
                   Clear
-                </button>
+                </AppButton>
                 <input
                   ref={logoInputRef}
                   type="file"
@@ -1523,8 +1492,8 @@ export default function Settings({ modalMode = false }) {
         </div>
         <div className="settings-company-fields">
         <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Website</label>
-          <input
+          <label className="settings-field-label" htmlFor="settings-company-website">Website</label>
+          <input id="settings-company-website"
             style={shell.input}
             value={form.companyWebsite}
             onChange={(event) => updateField('companyWebsite', event.target.value)}
@@ -1533,8 +1502,8 @@ export default function Settings({ modalMode = false }) {
         </div>
       <div className="settings-form-grid" style={shell.threeCol}>
         <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Phone</label>
-          <input
+          <label className="settings-field-label" htmlFor="settings-company-phone">Phone</label>
+          <input id="settings-company-phone"
             style={shell.input}
             autoComplete="off"
             name="companyMobile"
@@ -1547,8 +1516,8 @@ export default function Settings({ modalMode = false }) {
           />
         </div>
         <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Company Name</label>
-          <input
+          <label className="settings-field-label" htmlFor="settings-company-name">Company Name</label>
+          <input id="settings-company-name"
             style={shell.input}
             value={form.companyName}
             onChange={(event) => {
@@ -1558,8 +1527,8 @@ export default function Settings({ modalMode = false }) {
           />
         </div>
         <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Email</label>
-          <input
+          <label className="settings-field-label" htmlFor="settings-company-email">Email</label>
+          <input id="settings-company-email"
             style={shell.input}
             type="email"
             autoComplete="off"
@@ -1574,8 +1543,8 @@ export default function Settings({ modalMode = false }) {
       </div>
 
       <div className="settings-field" style={shell.field}>
-        <label className="settings-field-label">About / Tagline</label>
-        <input style={shell.input} value={form.aboutTagline} onChange={(event) => updateField('aboutTagline', event.target.value)} />
+        <label className="settings-field-label" htmlFor="settings-company-tagline">About / Tagline</label>
+        <input id="settings-company-tagline" style={shell.input} value={form.aboutTagline} onChange={(event) => updateField('aboutTagline', event.target.value)} />
       </div>
 
         </div>
@@ -1591,6 +1560,7 @@ export default function Settings({ modalMode = false }) {
             border: '1px solid var(--border-soft)',
             borderRadius: '14px',
             overflow: 'hidden',
+            '--settings-preview-ink': brandingTextColor(form.brandingAccentColor),
             background: form.brandingAppearance === 'dark' ? '#0f172a' : 'var(--surface-card)'
           }}
         >
@@ -1602,7 +1572,7 @@ export default function Settings({ modalMode = false }) {
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '0 12px',
-              color: brandingTextColor(form.brandingAccentColor),
+              color: 'var(--settings-preview-ink)', WebkitTextFillColor: 'var(--settings-preview-ink)',
               fontSize: '11px',
               fontWeight: 800,
               letterSpacing: '0.08em',
@@ -1632,8 +1602,8 @@ export default function Settings({ modalMode = false }) {
                 Pane: {form.brandingAppearance === 'dark' ? 'Dark' : 'Light'} • Accent: {form.brandingAccentColor || '#EF4444'}
               </div>
               <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
-                <span style={{ background: form.brandingAccentColor, color: brandingTextColor(form.brandingAccentColor), padding: '7px 10px', borderRadius: '6px', fontWeight: 700 }}>Primary button</span>
-                <span style={{ background: form.brandingAccentColor, color: brandingTextColor(form.brandingAccentColor), padding: '7px 10px', borderRadius: '6px', fontWeight: 700 }}>Table header &amp; footer</span>
+                <span style={{ background: form.brandingAccentColor, color: 'var(--settings-preview-ink)', WebkitTextFillColor: 'var(--settings-preview-ink)', padding: '7px 10px', borderRadius: '6px', fontWeight: 700 }}>Primary button</span>
+                <span style={{ background: form.brandingAccentColor, color: 'var(--settings-preview-ink)', WebkitTextFillColor: 'var(--settings-preview-ink)', padding: '7px 10px', borderRadius: '6px', fontWeight: 700 }}>Table header &amp; footer</span>
               </div>
             </div>
           </div>
@@ -1782,10 +1752,9 @@ export default function Settings({ modalMode = false }) {
   const renderGstCompany = () => (
     <>
       <SettingsCard title="GST Company information" description="Company registration, address and contact details." icon={Building2}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">GST Company Name</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="GST Company Name" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             autoComplete="off"
             name="gstCompanyName"
@@ -1795,40 +1764,36 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, gstCompanyName: value }));
             }}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">GSTIN</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="GSTIN" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             autoComplete="off"
             name="companyGstNumber"
             value={form.companyGstNumber}
             onChange={(event) => handleGstinChange(event.target.value)}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
 
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">PAN</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="PAN" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             autoComplete="off"
             name="gstPanNumber"
             value={form.gstPanNumber}
             onChange={(event) => updateField('gstPanNumber', event.target.value.toUpperCase())}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">License Number</label>
-          <input style={shell.input} value={form.gstLicenseNumber} onChange={(event) => updateField('gstLicenseNumber', event.target.value)} />
-        </div>
-      </div>
+        </FormField>
+        <FormField className="settings-field" label="License Number" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.gstLicenseNumber} onChange={(event) => updateField('gstLicenseNumber', event.target.value)} />
+        </FormField>
+      </ResponsiveFormGrid>
 
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Billing Address</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Billing Address" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             value={form.gstBillingAddress}
             onChange={(event) => {
@@ -1836,13 +1801,12 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, gstBillingAddress: value, companyAddress: value }));
             }}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
 
       <div style={shell.fourCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">City</label>
-          <input
+        <FormField className="settings-field" label="City" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             value={form.gstCity}
             onChange={(event) => {
@@ -1850,10 +1814,9 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, gstCity: value, companyCity: value }));
             }}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">State</label>
-          <select
+        </FormField>
+        <FormField className="settings-field" label="State" style={shell.field}>
+          <select className="crm-select"
             style={shell.input}
             value={form.gstState}
             onChange={(event) => {
@@ -1866,10 +1829,9 @@ export default function Settings({ modalMode = false }) {
               <option key={entry} value={entry}>{entry}</option>
             ))}
           </select>
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Pincode</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Pincode" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             value={form.gstPincode}
             onChange={(event) => {
@@ -1880,13 +1842,12 @@ export default function Settings({ modalMode = false }) {
             maxLength={6}
             pattern="[0-9]{6}"
           />
-        </div>
+        </FormField>
       </div>
 
       <div className="settings-form-grid" style={shell.threeCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Phone</label>
-          <input
+        <FormField className="settings-field" label="Phone" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             autoComplete="off"
             name="gstPhone"
@@ -1897,14 +1858,12 @@ export default function Settings({ modalMode = false }) {
             }}
             inputMode="numeric"
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Alternate Phone</label>
-          <input style={shell.input} inputMode="numeric" value={form.gstAlternatePhone} onChange={(event) => updateField('gstAlternatePhone', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Email</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Alternate Phone" style={shell.field}>
+          <input className="crm-input" style={shell.input} inputMode="numeric" value={form.gstAlternatePhone} onChange={(event) => updateField('gstAlternatePhone', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="Email" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             type="email"
             autoComplete="off"
@@ -1915,7 +1874,7 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, gstEmail: value }));
             }}
           />
-        </div>
+        </FormField>
       </div>
 
       </SettingsCard>
@@ -1945,14 +1904,12 @@ export default function Settings({ modalMode = false }) {
   const renderNonGstCompany = () => (
     <>
       <SettingsCard title="Non-GST Company information" description="Company registration, address and contact details." icon={Building2}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Non-GST Company Name</label>
-          <input style={shell.input} value={form.nonGstCompanyName} onChange={(event) => updateField('nonGstCompanyName', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Billing Address</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Non-GST Company Name" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.nonGstCompanyName} onChange={(event) => updateField('nonGstCompanyName', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="Billing Address" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             value={form.nonGstBillingAddress}
             onChange={(event) => {
@@ -1960,49 +1917,43 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, nonGstBillingAddress: value, nonGstAddress: value }));
             }}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
 
       <div style={shell.fourCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">City</label>
-          <input style={shell.input} value={form.nonGstCity} onChange={(event) => updateField('nonGstCity', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">State</label>
-          <select style={shell.input} value={form.nonGstState} onChange={(event) => updateField('nonGstState', event.target.value)}>
+        <FormField className="settings-field" label="City" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.nonGstCity} onChange={(event) => updateField('nonGstCity', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="State" style={shell.field}>
+          <select className="crm-select" style={shell.input} value={form.nonGstState} onChange={(event) => updateField('nonGstState', event.target.value)}>
             <option value="">Select State</option>
             {stateOptions.map((entry) => (
               <option key={entry} value={entry}>{entry}</option>
             ))}
           </select>
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Pincode</label>
-          <input style={shell.input} inputMode="numeric" maxLength={6} pattern="[0-9]{6}" value={form.nonGstPincode} onChange={(event) => updateField('nonGstPincode', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Phone</label>
-          <input style={shell.input} inputMode="numeric" value={form.nonGstPhone} onChange={(event) => updateField('nonGstPhone', event.target.value)} />
-        </div>
+        </FormField>
+        <FormField className="settings-field" label="Pincode" style={shell.field}>
+          <input className="crm-input" style={shell.input} inputMode="numeric" maxLength={6} pattern="[0-9]{6}" value={form.nonGstPincode} onChange={(event) => updateField('nonGstPincode', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="Phone" style={shell.field}>
+          <input className="crm-input" style={shell.input} inputMode="numeric" value={form.nonGstPhone} onChange={(event) => updateField('nonGstPhone', event.target.value)} />
+        </FormField>
       </div>
 
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Alternate Phone</label>
-          <input style={shell.input} inputMode="numeric" value={form.nonGstAlternatePhone} onChange={(event) => updateField('nonGstAlternatePhone', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Email</label>
-          <input style={shell.input} type="email" value={form.nonGstEmail} onChange={(event) => updateField('nonGstEmail', event.target.value)} />
-        </div>
-      </div>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Alternate Phone" style={shell.field}>
+          <input className="crm-input" style={shell.input} inputMode="numeric" value={form.nonGstAlternatePhone} onChange={(event) => updateField('nonGstAlternatePhone', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="Email" style={shell.field}>
+          <input className="crm-input" style={shell.input} type="email" value={form.nonGstEmail} onChange={(event) => updateField('nonGstEmail', event.target.value)} />
+        </FormField>
+      </ResponsiveFormGrid>
 
       </SettingsCard>
       <SettingsCard title="Non-GST Company Branding" icon={Image}>
       <p style={{ ...shell.hint, fontSize: '14px' }}>Upload logo used on Non-GST invoices and documents.</p>
 
-      <div className="settings-form-grid" style={shell.twoCol}>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
         {renderBrandingUploader({
           title: 'Non-GST Company Logo',
           fieldKey: 'nonGstCompanyLogoUrl',
@@ -2017,7 +1968,7 @@ export default function Settings({ modalMode = false }) {
           hint: 'PNG/JPG, transparent preferred',
           emptyLabel: 'Sign'
         })}
-      </div>
+      </ResponsiveFormGrid>
       </SettingsCard>
     </>
   );
@@ -2032,94 +1983,83 @@ export default function Settings({ modalMode = false }) {
   const renderDocumentPrefixes = () => (
     <>
       <SettingsCard title="Invoice Numbering" icon={Hash}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Invoice Number Mode</label>
-          <select style={shell.input} value={form.invoiceNumberMode} onChange={(event) => updateField('invoiceNumberMode', event.target.value)}>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Invoice Number Mode" style={shell.field}>
+          <select className="crm-select" style={shell.input} value={form.invoiceNumberMode} onChange={(event) => updateField('invoiceNumberMode', event.target.value)}>
             <option value="auto">Auto Generate</option>
             <option value="manual">Manual Entry</option>
           </select>
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Number Padding</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Number Padding" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.invoiceNumberPadding}
             onChange={(event) => updateField('invoiceNumberPadding', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">GST Invoice Prefix</label>
-          <input style={shell.input} value={form.gstInvoicePrefix} onChange={(event) => updateField('gstInvoicePrefix', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">GST Next Number</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="GST Invoice Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.gstInvoicePrefix} onChange={(event) => updateField('gstInvoicePrefix', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="GST Next Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.gstInvoiceNextNumber}
             onChange={(event) => updateField('gstInvoiceNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">NON GST Invoice Prefix</label>
-          <input style={shell.input} value={form.nonGstInvoicePrefix} onChange={(event) => updateField('nonGstInvoicePrefix', event.target.value)} />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">NON GST Next Number</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="NON GST Invoice Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.nonGstInvoicePrefix} onChange={(event) => updateField('nonGstInvoicePrefix', event.target.value)} />
+        </FormField>
+        <FormField className="settings-field" label="NON GST Next Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.nonGstInvoiceNextNumber}
             onChange={(event) => updateField('nonGstInvoiceNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
       <p style={shell.hint}>Legacy invoice prefix fields are kept in sync automatically for older invoice data.</p>
 
       </SettingsCard>
       <SettingsCard title="Quotation Numbering" icon={Hash}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Quotation Prefix</label>
-          <input style={shell.input} value={form.quotationPrefix} onChange={(event) => updateField('quotationPrefix', event.target.value)} placeholder="SPC/" />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Financial Year</label>
-          <input style={shell.input} value={form.quotationFinancialYear} onChange={(event) => updateField('quotationFinancialYear', event.target.value)} />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Next Quotation Number</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Quotation Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.quotationPrefix} onChange={(event) => updateField('quotationPrefix', event.target.value)} placeholder="SPC/" />
+        </FormField>
+        <FormField className="settings-field" label="Financial Year" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.quotationFinancialYear} onChange={(event) => updateField('quotationFinancialYear', event.target.value)} />
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Next Quotation Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.quotationNextNumber}
             onChange={(event) => updateField('quotationNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Quotation Number Padding</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Quotation Number Padding" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.quotationNumberPadding}
             onChange={(event) => updateField('quotationNumberPadding', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Format Template</label>
-          <input style={shell.input} value={form.quotationFormatTemplate} onChange={(event) => updateField('quotationFormatTemplate', event.target.value)} />
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Format Template" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.quotationFormatTemplate} onChange={(event) => updateField('quotationFormatTemplate', event.target.value)} />
           <p style={shell.hint}>{'Use {{prefix}}, {{year}}, {{service_code}}, {{number}}'}</p>
-        </div>
+        </FormField>
         <label style={{ ...shell.checkItem, alignSelf: 'end', minHeight: '42px' }}>
           <input
             type="checkbox"
@@ -2128,29 +2068,26 @@ export default function Settings({ modalMode = false }) {
           />
           Enable Service Short Code
         </label>
-      </div>
+      </ResponsiveFormGrid>
 
       </SettingsCard>
       <SettingsCard title="Renewal Numbering" icon={Hash}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Renewal Prefix</label>
-          <input style={shell.input} value={form.renewalPrefix} onChange={(event) => updateField('renewalPrefix', event.target.value)} placeholder="SPC/REN/" />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Next Renewal Number</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Renewal Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.renewalPrefix} onChange={(event) => updateField('renewalPrefix', event.target.value)} placeholder="SPC/REN/" />
+        </FormField>
+        <FormField className="settings-field" label="Next Renewal Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.renewalNextNumber}
             onChange={(event) => updateField('renewalNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Renewal Number Padding</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Renewal Number Padding" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.renewalNumberPadding}
@@ -2159,91 +2096,83 @@ export default function Settings({ modalMode = false }) {
               setForm((prev) => ({ ...prev, renewalNumberPadding: value, renewalPadding: value }));
             }}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
 
       </SettingsCard>
       <SettingsCard title="Job Numbering" icon={Hash}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Job Prefix</label>
-          <input style={shell.input} value={form.jobPrefix} onChange={(event) => updateField('jobPrefix', event.target.value)} placeholder="JOB-" />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Next Job Number</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Job Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.jobPrefix} onChange={(event) => updateField('jobPrefix', event.target.value)} placeholder="JOB-" />
+        </FormField>
+        <FormField className="settings-field" label="Next Job Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.jobNextNumber}
             onChange={(event) => updateField('jobNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Job Number Padding</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Job Number Padding" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.jobNumberPadding}
             onChange={(event) => updateField('jobNumberPadding', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
 
       </SettingsCard>
       <SettingsCard title="Profit & Cost Defaults" icon={Hash}>
       <p style={shell.hint}>Used by job costing and customer profit summaries. GST is excluded by default.</p>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Working Days / Month</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Working Days / Month" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.profitCostDefaultWorkingDaysPerMonth}
             onChange={(event) => updateField('profitCostDefaultWorkingDaysPerMonth', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Working Hours / Day</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Working Hours / Day" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.profitCostDefaultWorkingHoursPerDay}
             onChange={(event) => updateField('profitCostDefaultWorkingHoursPerDay', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Default Manpower Cost / Visit</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Default Manpower Cost / Visit" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="decimal"
             value={form.profitCostDefaultManpowerCostPerVisit}
             onChange={(event) => updateField('profitCostDefaultManpowerCostPerVisit', event.target.value)}
           />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Default Conveyance Cost / Visit</label>
-          <input
+        </FormField>
+        <FormField className="settings-field" label="Default Conveyance Cost / Visit" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="decimal"
             value={form.profitCostDefaultConveyanceCostPerVisit}
             onChange={(event) => updateField('profitCostDefaultConveyanceCostPerVisit', event.target.value)}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Low Margin Warning %</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Low Margin Warning %" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="decimal"
             value={form.profitCostLowMarginWarningPercent}
             onChange={(event) => updateField('profitCostLowMarginWarningPercent', event.target.value)}
           />
-        </div>
+        </FormField>
         <label style={{ ...shell.checkItem, alignSelf: 'end', minHeight: '42px' }}>
           <input
             type="checkbox"
@@ -2252,36 +2181,33 @@ export default function Settings({ modalMode = false }) {
           />
           Exclude GST from revenue
         </label>
-      </div>
+      </ResponsiveFormGrid>
 
       </SettingsCard>
       <SettingsCard title="Employee Numbering" icon={Hash}>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Employee Code Prefix</label>
-          <input style={shell.input} value={form.employeeCodePrefix} onChange={(event) => updateField('employeeCodePrefix', event.target.value)} placeholder="EMP-" />
-        </div>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Next Employee Number</label>
-          <input
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Employee Code Prefix" style={shell.field}>
+          <input className="crm-input" style={shell.input} value={form.employeeCodePrefix} onChange={(event) => updateField('employeeCodePrefix', event.target.value)} placeholder="EMP-" />
+        </FormField>
+        <FormField className="settings-field" label="Next Employee Number" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.employeeCodeNextNumber}
             onChange={(event) => updateField('employeeCodeNextNumber', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
-      <div className="settings-form-grid" style={shell.twoCol}>
-        <div className="settings-field" style={shell.field}>
-          <label className="settings-field-label">Employee Number Padding</label>
-          <input
+        </FormField>
+      </ResponsiveFormGrid>
+      <ResponsiveFormGrid className="settings-form-grid" style={shell.twoCol}>
+        <FormField className="settings-field" label="Employee Number Padding" style={shell.field}>
+          <input className="crm-input"
             style={shell.input}
             inputMode="numeric"
             value={form.employeeCodePadding}
             onChange={(event) => updateField('employeeCodePadding', event.target.value.replace(/\D/g, ''))}
           />
-        </div>
-      </div>
+        </FormField>
+      </ResponsiveFormGrid>
       </SettingsCard>
     </>
   );
@@ -2448,34 +2374,31 @@ export default function Settings({ modalMode = false }) {
   const renderTermsConditions = () => (
     <>
       <SettingsCard title="GST Terms & Conditions" icon={FileText}>
-      <div className="settings-field" style={shell.field}>
-        <label className="settings-field-label">GST Terms & Conditions</label>
-        <textarea
+      <FormField className="settings-field" label="GST Terms & Conditions" style={shell.field}>
+        <textarea className="crm-textarea"
           style={{ ...shell.textArea, minHeight: '165px' }}
           value={form.gstTermsAndConditions}
           onChange={(event) => updateField('gstTermsAndConditions', event.target.value)}
         />
-      </div>
+      </FormField>
       </SettingsCard>
       <SettingsCard title="Non-GST Terms & Conditions" icon={FileText}>
-      <div className="settings-field" style={shell.field}>
-        <label className="settings-field-label">Non-GST Terms & Conditions</label>
-        <textarea
+      <FormField className="settings-field" label="Non-GST Terms & Conditions" style={shell.field}>
+        <textarea className="crm-textarea"
           style={{ ...shell.textArea, minHeight: '165px' }}
           value={form.nonGstTermsAndConditions}
           onChange={(event) => updateField('nonGstTermsAndConditions', event.target.value)}
         />
-      </div>
+      </FormField>
       </SettingsCard>
       <SettingsCard title="Renewal Letter Terms & Conditions" icon={FileText}>
-      <div className="settings-field" style={shell.field}>
-        <label className="settings-field-label">Renewal Letter Terms & Conditions</label>
-        <textarea
+      <FormField className="settings-field" label="Renewal Letter Terms & Conditions" style={shell.field}>
+        <textarea className="crm-textarea"
           style={{ ...shell.textArea, minHeight: '165px' }}
           value={form.renewalLetterTermsAndConditions}
           onChange={(event) => updateField('renewalLetterTermsAndConditions', event.target.value)}
         />
-      </div>
+      </FormField>
       </SettingsCard>
     </>
   );
@@ -2951,9 +2874,6 @@ export default function Settings({ modalMode = false }) {
   const panelHeaderButtonsStyle = isCompactLayout
     ? { ...shell.panelHeaderButtons, width: '100%', justifyContent: 'stretch', display: 'grid', gridTemplateColumns: '1fr 1fr' }
     : shell.panelHeaderButtons;
-  const topButtonStyle = isCompactLayout
-    ? { ...shell.topButton, width: '100%', padding: '0 10px' }
-    : shell.topButton;
   const settingsContentShellStyle = isCompactLayout
     ? { ...shell.settingsContentShell, gridTemplateColumns: '1fr' }
     : shell.settingsContentShell;
@@ -3016,25 +2936,8 @@ export default function Settings({ modalMode = false }) {
       <div className="settings-workspace" style={shell.workspaceShell}>
         <div className="settings-panel" style={panelStyle}>
           <header className="crm-form-page-header settings-page-header" data-brand-header="true" style={panelHeaderStyle}>
-            <div
-              style={{
-                width: '100%',
-                minHeight: isCompactLayout ? '50px' : '64px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: isCompactLayout ? '0 14px' : '0 18px',
-                color: '#ffffff',
-                fontWeight: 800,
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                fontSize: isCompactLayout ? '11px' : '12px'
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
-                <Settings2 size={25} aria-hidden="true" /><span className="settings-page-heading"><strong>{isGeneralSection ? 'General Settings' : 'Settings'}</strong><small>Update your company information, branding and system preferences.</small></span>
-              </span>
-            </div>
+            <PageHeaderTitle title={isGeneralSection ? 'General Settings' : 'Settings'}
+              subtitle="Company information, branding and system preferences." icon={Settings2} />
           </header>
 
           <div className="settings-content-shell" style={settingsContentShellStyle}>
@@ -3097,7 +3000,7 @@ export default function Settings({ modalMode = false }) {
               {renderSectionContent()}
             </div>
           </div>
-          <div className="crm-form-actions settings-save-bar" data-brand-footer="true"
+          <CRMFormActions className="crm-form-actions settings-save-bar" data-brand-footer="true"
             style={{
               borderTop: '1px solid var(--border)',
               padding: isCompactLayout ? '12px' : '14px 16px',
@@ -3109,28 +3012,28 @@ export default function Settings({ modalMode = false }) {
               background: 'var(--surface)'
             }}
           >
-            <p role="status" aria-live="polite" style={{ margin: 0, fontSize: '12px', fontWeight: 700, ...statusTone }}>
+            <p className="settings-save-status" role="status" style={{ margin: 0, fontSize: '12px', fontWeight: 700, ...statusTone }}>
               {status || ''}
             </p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
+            <PageHeaderActions>
+              <AppButton
                 type="button"
-                style={{ ...topButtonStyle, minHeight: '34px', borderRadius: '8px', padding: '0 12px', fontSize: '11px' }}
+                variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
                 onClick={discardChanges}
               >
                 Discard
-              </button>
-              <button
+              </AppButton>
+              <AppButton
                 type="button"
-                style={{ ...topButtonStyle, ...shell.topButtonPrimary, minHeight: '34px', minWidth: '122px', borderRadius: '8px', padding: '0 12px', fontSize: '11px' }}
+                variant="primary" style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
                 data-modal-primary="true"
                 onClick={saveAll}
                 disabled={isSaving}
               >
                 {isSaving ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          </div>
+              </AppButton>
+            </PageHeaderActions>
+          </CRMFormActions>
         </div>
       </div>
     </section>

@@ -1,3 +1,4 @@
+import '../../styles/purchasePresentation.css';
 import { formatPortalDate } from '../../utils/portalDateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCcw, ShoppingCart } from 'lucide-react';
@@ -7,7 +8,7 @@ import AppInput from '../../components/ui/AppInput';
 import AppSelect from '../../components/ui/AppSelect';
 import AppTextarea from '../../components/ui/AppTextarea';
 import EmptyState from '../../components/ui/EmptyState';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import { ErrorState, LoadingState, TableViewport } from '../../components/ui/PortalPrimitives';
 import PageHeader from '../../components/ui/PageHeader';
 import useColumnResize from '../../components/table/useColumnResize';
 import { apiGet, apiPost, money, number, safeRows, stockCategoryDisplayLabel, toNumber } from './stockApi';
@@ -33,7 +34,7 @@ const initialForm = {
 
 const tableStyle = { width: '100%', borderCollapse: 'collapse' };
 const cellStyle = { padding: '10px 12px', borderBottom: '1px solid var(--color-border)', fontSize: 13, verticalAlign: 'top' };
-const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#6B7280', whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
+const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--table-header-text)', whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
 
 const purchaseColumns = [
   { key: 'date', label: 'Date' },
@@ -177,8 +178,9 @@ export default function StockPurchase() {
   };
 
   return (
-    <div className="crm-page crm-section stock-management-page" style={{ display: 'grid', gap: 16 }}>
+    <div className="crm-page crm-section stock-management-page purchase-presentation" style={{ display: 'grid', gap: 16 }}>
       <PageHeader
+        variant="glass" kind="stock"
         title="Stock In / Purchase"
         subtitle="Record purchases from vendors and add stock to office balance automatically."
         action={(
@@ -189,7 +191,7 @@ export default function StockPurchase() {
         )}
       />
 
-      {error ? <AppCard><EmptyState title="Purchase error" message={error} /></AppCard> : null}
+      {error ? <AppCard><ErrorState message={error} /></AppCard> : null}
 
       <AppCard title="Add Purchase" className="crm-filter-card crm-form-surface">
         <form className="crm-inline-form" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
@@ -220,10 +222,10 @@ export default function StockPurchase() {
 
       <AppCard title="Recent Purchases" className="crm-table-card">
         {loading ? (
-          <div style={{ display: 'grid', placeItems: 'center', minHeight: 180 }}><LoadingSpinner size={26} /></div>
+          <LoadingState message="Loading purchases…" />
         ) : purchases.length ? (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={purchaseTableStyle}>
+          <TableViewport label="Recent stock purchases">
+            <table className="portal-data-table" style={purchaseTableStyle}>
               <colgroup>
                 {purchaseColumns.map((column) => (
                   <col key={column.key} style={{ width: `${getColumnWidth(column.key)}px` }} />
@@ -246,7 +248,7 @@ export default function StockPurchase() {
                     <td style={bodyStyle('date', 'center')}>{formatDateDisplay(row.purchaseDate)}</td>
                     <td style={bodyStyle('item')}>
                       <div style={{ fontWeight: 700 }}>{row.itemName}</div>
-                      <div style={{ color: '#6B7280', fontSize: 12 }}>{stockCategoryDisplayLabel(row.category)}</div>
+                      <div style={{ color: 'var(--table-header-text)', fontSize: 12 }}>{stockCategoryDisplayLabel(row.category)}</div>
                     </td>
                     <td style={bodyStyle('vendor')}>{row.vendorName || '---'}</td>
                     <td style={bodyStyle('qty', 'center')}>{number(row.quantity)}</td>
@@ -254,13 +256,13 @@ export default function StockPurchase() {
                     <td style={bodyStyle('total', 'center')}>{money(row.totalAmount)}</td>
                     <td style={bodyStyle('batchExpiry')}>
                       <div>{row.batchNumber || '---'}</div>
-                      <div style={{ color: '#6B7280', fontSize: 12 }}>{row.expiryDate ? formatDateDisplay(row.expiryDate) : 'No expiry'}</div>
+                      <div style={{ color: 'var(--table-header-text)', fontSize: 12 }}>{row.expiryDate ? formatDateDisplay(row.expiryDate) : 'No expiry'}</div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableViewport>
         ) : (
           <EmptyState title="No purchases yet" message="Saved purchases will appear here." />
         )}

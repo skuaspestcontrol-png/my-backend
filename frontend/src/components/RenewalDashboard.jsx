@@ -1,3 +1,4 @@
+import { getPortalSession } from '../utils/portalAuth';
 import { formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import { GlassStatContent } from './ui/DashboardStatCard';
@@ -37,18 +38,10 @@ import {
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+const syncedSessions = new WeakSet();
+
 const RENEWAL_PAGE_SIZE = 20;
-const RENEWAL_DASHBOARD_CACHE_KEY = 'renewal_dashboard_cache_v1';
-const statuses = [
-  { value: 'All', label: 'All' },
-  { value: 'Not Due', label: 'Not Due' },
-  { value: 'Upcoming', label: 'Upcoming' },
-  { value: 'Due', label: 'Due' },
-  { value: 'Follow-up', label: 'Follow-up' },
-  { value: 'Overdue', label: 'Overdue' },
-  { value: 'Renewed', label: 'Won' },
-  { value: 'Declined', label: 'Lost' }
-];
+const editableStatuses = ['Not Due', 'Upcoming', 'Due', 'Follow-up', 'Overdue'];
 const relationshipTypes = [
   { value: 'All', label: 'All Contracts' },
   { value: 'CONTRACT', label: 'Contracts' },
@@ -137,7 +130,7 @@ const shell = {
   tabsMobile: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: 10, overflowX: 'visible', borderBottom: '1px solid var(--card-header-border)', background: 'var(--ui-glass)' },
   tab: { flex: '0 0 auto', border: '1px solid var(--color-border)', borderRadius: 8, background: 'var(--surface-card-elevated)', color: 'var(--text-primary)', minHeight: 30, padding: '0 10px', fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer', boxShadow: '0 1px 2px rgba(15, 23, 42, 0.10)' },
   tabMobile: { width: '100%', minHeight: 44, padding: '8px 10px', whiteSpace: 'normal', lineHeight: 1.2, textAlign: 'center', justifyContent: 'center' },
-  activeTab: { background: 'var(--color-primary)', color: '#fff', borderColor: 'var(--color-primary)', fontWeight: 900, boxShadow: '0 0 0 2px var(--color-primary-soft), 0 4px 10px rgba(15, 23, 42, 0.22)' },
+  activeTab: { background: 'var(--table-header-bg)', color: 'var(--table-header-text)', borderColor: 'var(--color-primary)', fontWeight: 900, boxShadow: '0 0 0 2px var(--color-primary-soft), 0 4px 10px rgba(15, 23, 42, 0.22)' },
   tableWrap: { width: '100%', overflowX: 'auto', overflowY: 'hidden' },
   table: { width: '100%', minWidth: 1080, borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed' },
   th: { textAlign: 'left', padding: '8px 7px', fontSize: 11, color: 'var(--table-header-text)', fontWeight: 900, textTransform: 'uppercase', borderBottom: '1px solid var(--color-border)', background: 'var(--table-header-bg)', whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', letterSpacing: '0.03em', lineHeight: 1.25, minHeight: '42px', height: 'auto', textShadow: '0 1px 1px rgba(15, 23, 42, 0.25)' },
@@ -220,9 +213,12 @@ const renewalDateValue = (row) => (
 );
 const rowStatusText = (row) => String(row?.status || row?.renewalStatus || row?.renewal_status || '').trim();
 const rowOutcomeText = (row) => String(row?.renewalOutcome || row?.renewal_outcome || '').trim().toUpperCase();
-const isWonRenewal = (row) => rowOutcomeText(row) === 'WON' || ['Renewed', 'Done', 'Won'].includes(rowStatusText(row));
-const isLostRenewal = (row) => rowOutcomeText(row) === 'LOST' || ['Declined', 'Lost'].includes(rowStatusText(row));
+const isWonRenewal = (row) => rowOutcomeText(row) === 'WON';
+const isLostRenewal = (row) => rowOutcomeText(row) === 'LOST';
 const isPendingRenewal = (row) => !isWonRenewal(row) && !isLostRenewal(row);
+const hasLegacyTerminalStatus = (row) => [rowStatusText(row), row?.storedStatus, row?.renewalStatus, row?.renewal_status]
+  .some((status) => ['RENEWED', 'DONE', 'DECLINED', 'WON', 'LOST'].includes(String(status || '').trim().toUpperCase()));
+const canEditRenewalStatus = (row) => isPendingRenewal(row) && !hasLegacyTerminalStatus(row);
 const displayStatusLabel = (status) => {
   if (status === 'Renewed' || status === 'Done') return 'Won';
   if (status === 'Declined') return 'Lost';
@@ -417,44 +413,21 @@ const getRenewalSearchText = (row) => [
   row?.followupDate
 ].map((part) => String(part || '').trim()).filter(Boolean).join(' ').toLowerCase();
 
-const readRenewalDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(RENEWAL_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeRenewalDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readRenewalDashboardCache() || {};
-    window.sessionStorage.setItem(RENEWAL_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
-
 export default function RenewalDashboard() {
   const navigate = useNavigate();
   const autoSyncAttempted = useRef(false);
   const renewalRowRefs = useRef(new Map());
   const focusHighlightTimerRef = useRef(null);
-  const [cachedDashboard] = useState(() => readRenewalDashboardCache());
-  const [rows, setRows] = useState(() => Array.isArray(cachedDashboard?.rows) ? cachedDashboard.rows : []);
-  const [summary, setSummary] = useState(() => (cachedDashboard?.summary && typeof cachedDashboard.summary === 'object' ? cachedDashboard.summary : {}));
-  const [employees, setEmployees] = useState(() => Array.isArray(cachedDashboard?.employees) ? cachedDashboard.employees : []);
-  const [letters, setLetters] = useState(() => Array.isArray(cachedDashboard?.letters) ? cachedDashboard.letters : []);
+  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState({});
+  const [employees, setEmployees] = useState([]);
+  const [letters, setLetters] = useState([]);
   const [auditSummary, setAuditSummary] = useState(null);
   const [auditRows, setAuditRows] = useState([]);
   const [selectedAuditIds, setSelectedAuditIds] = useState([]);
   const [highlightedRenewalId, setHighlightedRenewalId] = useState('');
   const [activeTab, setActiveTab] = useState(tabs[0]);
-  const [loading, setLoading] = useState(() => !cachedDashboard);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [modal, setModal] = useState({ type: '', row: null });
@@ -480,7 +453,7 @@ export default function RenewalDashboard() {
     searchScope: 'all',
     search: ''
   });
-  const [knownSalesAssignments, setKnownSalesAssignments] = useState(() => mergeRenewalSalesAssignments([], [...(Array.isArray(cachedDashboard?.rows) ? cachedDashboard.rows : []), ...(Array.isArray(cachedDashboard?.letters) ? cachedDashboard.letters : [])]));
+  const [knownSalesAssignments, setKnownSalesAssignments] = useState([]);
   const loadRequestRef = useRef(0);
   const latestFiltersRef = useRef(filters);
   latestFiltersRef.current = filters;
@@ -774,12 +747,6 @@ export default function RenewalDashboard() {
       setSummary(nextSummary);
       setEmployees(Array.isArray(employeeRes.data) ? employeeRes.data : []);
       setLetters(letterRows);
-      mergeRenewalDashboardCache({
-        rows: renewalRows,
-        summary: nextSummary,
-        employees: Array.isArray(employeeRes.data) ? employeeRes.data : [],
-        letters: letterRows
-      });
       if (options.autoSync && !autoSyncAttempted.current && Array.isArray(renewalRes.data) && renewalRes.data.length === 0) {
         autoSyncAttempted.current = true;
         await axios.post(`${API_BASE}/api/renewals/sync`);
@@ -893,17 +860,19 @@ export default function RenewalDashboard() {
   useEffect(() => {
     const initialLoad = async () => {
       try {
-        if (!cachedDashboard) {
+        const session = getPortalSession();
+        if (session && !syncedSessions.has(session)) {
+          syncedSessions.add(session);
           autoSyncAttempted.current = true;
           await axios.post(`${API_BASE}/api/renewals/sync`);
         }
       } catch (error) {
         console.error('Initial renewal sync skipped', error);
       }
-      await loadData(filters, { autoSync: false, silent: Boolean(cachedDashboard) });
+      await loadData(filters, { autoSync: false, silent: false });
     };
     initialLoad();
-  }, [cachedDashboard]);
+  }, []);
 
   useEffect(() => subscribeRenewalsRefresh(() => {
     void loadData(filters, { autoSync: false, autoGenerateLetters: false });
@@ -933,13 +902,13 @@ export default function RenewalDashboard() {
     if (activeTab === 'Jobbing') return mergedVisibleRows.filter(isJobbingRow);
     if (activeTab === 'Needs Review') return mergedVisibleRows.filter(isReviewRow);
     if (activeTab === 'Upcoming') {
-      return mergedVisibleRows.filter((row) => onlyContracts(row) && isPendingRenewal(row) && isSameMonth(parseDateInput(renewalDateValue(row)), nextMonth));
+      return mergedVisibleRows.filter((row) => onlyContracts(row) && canEditRenewalStatus(row) && isSameMonth(parseDateInput(renewalDateValue(row)), nextMonth));
     }
     if (activeTab === 'Overdue') {
       const today = parseDateInput(todayInput());
       return mergedVisibleRows.filter((row) => {
         const dueDate = parseDateInput(renewalDateValue(row));
-        return onlyContracts(row) && isPendingRenewal(row) && (
+        return onlyContracts(row) && canEditRenewalStatus(row) && (
           rowStatusText(row) === 'Overdue' ||
           rowStatusText(row) === 'Follow-up' ||
           (dueDate && today && dueDate.getTime() < today.getTime())
@@ -951,6 +920,7 @@ export default function RenewalDashboard() {
     return mergedVisibleRows.filter((row) => onlyContracts(row) && isPendingRenewal(row));
   }, [activeTab, mergedVisibleRows]);
   const tabStatusLabel = (row) => {
+    if (isPendingRenewal(row) && hasLegacyTerminalStatus(row)) return 'Needs outcome review';
     if (activeTab === 'Upcoming') return 'Upcoming';
     if (activeTab === 'Overdue') return 'Overdue';
     return displayStatusLabel(row.status);
@@ -1310,7 +1280,7 @@ export default function RenewalDashboard() {
     setFilters(next);
     loadData(next);
   };
-  const isFinalRow = (row) => !isPendingRenewal(row);
+  const isFinalRow = (row) => !canEditRenewalStatus(row);
   const isOneTimeRow = (row) => row?.serviceRelationshipType === 'ONE_TIME';
   const canRenewRow = (row) => canUseAssignedRenewal(row) && row?.serviceRelationshipType === 'CONTRACT' && row?.renewalEligible && !isFinalRow(row);
   const canWinLetterRow = (row) => isLetterRow(row) && String(row?.renewalId || row?.renewal_id || '').trim() && !isFinalRow(row);
@@ -1929,11 +1899,17 @@ export default function RenewalDashboard() {
                 <label style={shell.field}><span style={shell.label}>Service Type</span><input style={shell.input} value={form.serviceType} onChange={(e) => setForm((p) => ({ ...p, serviceType: e.target.value }))} /></label>
                 <label style={shell.field}><span style={shell.label}>Renewal Due Date</span><input type="date" style={shell.input} value={form.renewalDueDate} onChange={(e) => setForm((p) => ({ ...p, renewalDueDate: e.target.value }))} /></label>
                 <label style={shell.field}><span style={shell.label}>Proposed Amount</span><input style={shell.input} value={form.proposedAmount} onChange={(e) => setForm((p) => ({ ...p, proposedAmount: e.target.value }))} /></label>
-                <label style={shell.field}><span style={shell.label}>Status</span><select style={shell.input} value={form.status} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}>{statuses.filter((s) => s.value !== 'All').map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select></label>
+                <label style={shell.field}>
+                  <span style={shell.label}>Status</span>
+                  <select style={shell.input} value={form.status || ''} disabled={!canEditRenewalStatus(row)} onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}>
+                    {!editableStatuses.includes(form.status) && <option value={form.status || ''}>{form.status || 'Current status'}</option>}
+                    {canEditRenewalStatus(row) && editableStatuses.map((status) => <option key={status}>{status}</option>)}
+                  </select>
+                </label>
                 <div className="crm-modal-surface-footer glass-dialog-footer"><button
                   style={shell.primaryBtn}
                   disabled={busy}
-                  onClick={() => runAction('Renewal updated', () => axios.post(`${API_BASE}/api/renewals/${row.renewalId}/edit`, form))}
+                  onClick={() => runAction('Renewal updated', () => axios.post(`${API_BASE}/api/renewals/${row.renewalId}/edit`, { ...form, status: canEditRenewalStatus(row) ? form.status : undefined }))}
                  data-modal-primary="true">
                   Save Renewal
                 </button></div>
@@ -2135,6 +2111,7 @@ export default function RenewalDashboard() {
                 <Search size={16} style={headerSearchIconStyle} />
                 <input
                   type="search"
+                  aria-label="Search renewals"
                   style={headerSearchInputStyle}
                   value={filters.search}
                   onChange={(e) => updateFilter('search', e.target.value)}
@@ -2149,7 +2126,7 @@ export default function RenewalDashboard() {
         </div>
       </div>
 
-      {message ? <div style={{ ...shell.panelPad, border: '1px solid var(--color-primary-soft)', borderRadius: 10, background: 'var(--color-primary-light)', color: 'var(--color-primary-dark)', fontSize: 13, fontWeight: 800 }}>{message}</div> : null}
+      {message ? <div role="status" style={{ ...shell.panelPad, border: '1px solid var(--color-primary-soft)', borderRadius: 10, background: 'var(--color-primary-light)', color: 'var(--color-primary-dark)', fontSize: 13, fontWeight: 800 }}>{message}</div> : null}
 
       <section className="glass-summary-grid" style={isMobile ? { ...shell.stats, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : shell.stats}>
         {stats.map((item) => (
@@ -2170,7 +2147,7 @@ export default function RenewalDashboard() {
       {renderFilters()}
 
       <section className="glass-surface glass-register-panel" style={shell.panel}>
-        <TabBar style={isMobile ? shell.tabsMobile : shell.tabs}>
+        <TabBar role="group" aria-label="Renewal views" style={isMobile ? shell.tabsMobile : shell.tabs}>
           {tabs.map((tab) => (
             <button
               key={tab}
@@ -2187,7 +2164,7 @@ export default function RenewalDashboard() {
             </button>
           ))}
         </TabBar>
-        {loading ? <div style={shell.panelPad}>Loading renewals...</div> : null}
+        {loading ? <div role="status" style={shell.panelPad}>Loading renewals...</div> : null}
         {!loading && renewalTableTabs.includes(activeTab) ? renderRows() : null}
         {!loading && activeTab === 'Reports' ? (
           <div style={{ ...shell.chartGrid, padding: 12 }}>

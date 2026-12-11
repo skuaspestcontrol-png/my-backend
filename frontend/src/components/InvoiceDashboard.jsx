@@ -1,3 +1,6 @@
+import { guardInvoiceDraftNavigation } from '../utils/invoiceDraftWarning';
+import { salesStatusTone } from '../utils/salesStatusTone';
+import { clearInvoiceDraftCache, readInvoiceDraftCache, writeInvoiceDraftCache } from '../utils/invoiceDraftSession';
 import { formatPortalTime, formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import { TablePagination, TableViewport, LoadingState, ErrorState } from './ui/PortalPrimitives';
@@ -8,15 +11,17 @@ import StatusBadge from './ui/StatusBadge';
 import EmptyState from './ui/EmptyState';
 import '../styles/glassContent.css';
 import AppButton from './ui/AppButton';
+import IconButton from './ui/IconButton';
 import { Wallet, Clock, CalendarClock, AlertCircle, Timer, RefreshCw, Download } from 'lucide-react';
-import { PageHeaderTitle } from './ui/PageHeader';
+import { PageHeaderActions, PageHeaderTitle } from './ui/PageHeader';
 import CustomerNameCombobox from './ui/CustomerNameCombobox';
 import { CRMFormModal, CRMFormStep, CRMFormReview } from './ui/CRMFormWizard';
 import { CRMFormField } from './ui/CRMForm';
+import usePortalOverlay from '../hooks/usePortalOverlay';
 import { Layers3, CalendarDays, ClipboardCheck } from 'lucide-react';
 import '../styles/crmFourWizards.css';
 import '../styles/newContractAlignment.css';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CRMModalCloseButton } from './ui/CRMForm';
 import axios from 'axios';
 import { createPortal } from 'react-dom';
@@ -34,7 +39,7 @@ import { triggerSalesPerformanceRefresh } from '../pages/sales-performance/sales
 import { triggerContractsRefresh } from '../pages/sales-performance/salesPerformanceApi';
 import { triggerRenewalsRefresh, triggerRenewalsFocus } from '../pages/sales-performance/salesPerformanceApi';
 import { subscribeDashboardRefresh, triggerDashboardRefresh } from '../utils/dashboardRefresh';
-import { clearPortalUser } from '../utils/portalAuth';
+import { clearPortalUser, getPortalUser } from '../utils/portalAuth';
 import PdfPreviewModal from './PdfPreviewModal';
 import WhatsAppPreviewModal from './whatsapp/WhatsAppPreviewModal';
 import ServiceScheduleBuilder from './ServiceScheduleBuilder';
@@ -51,104 +56,10 @@ import {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const INVOICE_PAGE_SIZE = 20;
-const INVOICE_DASHBOARD_CACHE_KEY = 'skuasmaster-invoice-dashboard-cache-v1';
-const INVOICE_NEW_CONTRACT_DRAFT_CACHE_KEY = 'skuasmaster-invoice-new-contract-draft-v1';
 const currentInvoiceYear = new Date().getFullYear();
 const currentInvoiceYearShort = String(currentInvoiceYear).slice(-2);
 const defaultGstInvoicePrefix = `SPC/${currentInvoiceYear}/`;
 const defaultNonGstInvoicePrefix = `SPC/N-${currentInvoiceYearShort}/`;
-
-const readInvoiceDashboardCache = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(INVOICE_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-      payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-      customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-      itemsCatalog: Array.isArray(parsed.itemsCatalog) ? parsed.itemsCatalog : [],
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      companySettings: parsed.companySettings || {},
-      invoiceNumberPrefs: parsed.invoiceNumberPrefs || defaultInvoiceNumberPrefs,
-      visibleColumns: Array.isArray(parsed.visibleColumns) ? parsed.visibleColumns : null,
-      updatedAt: Number(parsed.updatedAt || 0) || 0
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeInvoiceDashboardCache = (snapshot = {}) => {
-  if (typeof window === 'undefined') return;
-  try {
-    const current = readInvoiceDashboardCache() || {};
-    window.sessionStorage.setItem(INVOICE_DASHBOARD_CACHE_KEY, JSON.stringify({
-      invoices: Array.isArray(snapshot.invoices) ? snapshot.invoices : (Array.isArray(current.invoices) ? current.invoices : []),
-      payments: Array.isArray(snapshot.payments) ? snapshot.payments : (Array.isArray(current.payments) ? current.payments : []),
-      customers: Array.isArray(snapshot.customers) ? snapshot.customers : (Array.isArray(current.customers) ? current.customers : []),
-      itemsCatalog: Array.isArray(snapshot.itemsCatalog) ? snapshot.itemsCatalog : (Array.isArray(current.itemsCatalog) ? current.itemsCatalog : []),
-      employees: Array.isArray(snapshot.employees) ? snapshot.employees : (Array.isArray(current.employees) ? current.employees : []),
-      companySettings: snapshot.companySettings || current.companySettings || {},
-      invoiceNumberPrefs: snapshot.invoiceNumberPrefs || current.invoiceNumberPrefs || defaultInvoiceNumberPrefs,
-      visibleColumns: Array.isArray(snapshot.visibleColumns) ? snapshot.visibleColumns : (Array.isArray(current.visibleColumns) ? current.visibleColumns : null),
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore storage failures so the page still works in restricted environments.
-  }
-};
-
-const readInvoiceDraftCache = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(INVOICE_NEW_CONTRACT_DRAFT_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      form: parsed.form && typeof parsed.form === 'object' ? parsed.form : null,
-      serviceScheduleDraft: parsed.serviceScheduleDraft && typeof parsed.serviceScheduleDraft === 'object' ? parsed.serviceScheduleDraft : null,
-      serviceScheduleRows: Array.isArray(parsed.serviceScheduleRows) ? parsed.serviceScheduleRows : null,
-      serviceScheduleExpanded: Boolean(parsed.serviceScheduleExpanded),
-      serviceScheduleTime: String(parsed.serviceScheduleTime || '').trim(),
-      showModal: Boolean(parsed.showModal),
-      modalOpenedFromContract: Boolean(parsed.modalOpenedFromContract),
-      savedAt: Number(parsed.savedAt || 0) || 0
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeInvoiceDraftCache = (snapshot = {}) => {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(INVOICE_NEW_CONTRACT_DRAFT_CACHE_KEY, JSON.stringify({
-      form: snapshot.form && typeof snapshot.form === 'object' ? snapshot.form : null,
-      serviceScheduleDraft: snapshot.serviceScheduleDraft && typeof snapshot.serviceScheduleDraft === 'object' ? snapshot.serviceScheduleDraft : null,
-      serviceScheduleRows: Array.isArray(snapshot.serviceScheduleRows) ? snapshot.serviceScheduleRows : null,
-      serviceScheduleExpanded: Boolean(snapshot.serviceScheduleExpanded),
-      serviceScheduleTime: String(snapshot.serviceScheduleTime || '').trim(),
-      showModal: Boolean(snapshot.showModal),
-      modalOpenedFromContract: Boolean(snapshot.modalOpenedFromContract),
-      savedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore storage failures so the page still works in restricted environments.
-  }
-};
-
-const clearInvoiceDraftCache = () => {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(INVOICE_NEW_CONTRACT_DRAFT_CACHE_KEY);
-  } catch (_error) {
-    // Ignore storage failures so the page still works in restricted environments.
-  }
-};
 
 const termsOptions = ['Paid', 'Due on Receipt', 'Net 15', 'Net 30', 'Net 45', 'Net 60'];
 const termsToDays = { Paid: 0, 'Due on Receipt': 0, 'Net 15': 15, 'Net 30': 30, 'Net 45': 45, 'Net 60': 60 };
@@ -541,7 +452,6 @@ const shell = {
   menu: { position: 'absolute', right: 16, top: '56px', background: 'var(--surface-card-elevated)', border: '1px solid var(--border)', borderRadius: '12px', minWidth: '200px', boxShadow: '0 14px 32px rgba(2,6,23,0.32)', zIndex: 30, overflow: 'hidden' },
   menuButton: { width: '100%', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer', padding: '10px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'flex-start' },
   rowActionWrap: { position: 'relative', display: 'block', width: '100%', textAlign: 'left' },
-  rowActionButton: { border: '1px solid var(--border-soft)', background: 'var(--surface-card-elevated)', color: 'var(--text-primary)', borderRadius: '7px', width: '28px', height: '28px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' },
   rowActionMenu: { position: 'fixed', minWidth: '168px', background: 'var(--surface-card-elevated)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: '0 12px 26px rgba(2,6,23,0.32)', zIndex: 3500, overflow: 'hidden' },
   popover: { position: 'absolute', right: 0, top: 'calc(100% + 8px)', background: 'var(--surface-card-elevated)', border: '1px solid var(--border)', borderRadius: '12px', boxShadow: '0 14px 30px rgba(2,6,23,0.32)', width: '250px', zIndex: 30 },
   popoverHeader: { padding: '10px 12px', borderBottom: '1px solid var(--border)', fontWeight: 800, fontSize: '12px', color: 'var(--text-primary)' },
@@ -1250,7 +1160,6 @@ export default function InvoiceDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
   const routeInvoiceParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const cachedInvoiceState = useMemo(() => readInvoiceDashboardCache(), []);
   const routeModalRequest = Boolean(
     location.state?.openInvoiceNumberPrefs
       || location.state?.openNewInvoice
@@ -1286,15 +1195,15 @@ export default function InvoiceDashboard() {
       && !routeOpenInvoiceNumberPrefs
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [invoices, setInvoices] = useState(() => cachedInvoiceState?.invoices || []);
-  const [invoiceListState, setInvoiceListState] = useState(cachedInvoiceState?.invoices ? 'ready' : 'loading');
+  const [invoices, setInvoices] = useState([]);
+  const [invoiceListState, setInvoiceListState] = useState('loading');
   const [invoiceListError, setInvoiceListError] = useState('');
-  const [payments, setPayments] = useState(() => cachedInvoiceState?.payments || []);
-  const [customers, setCustomers] = useState(() => cachedInvoiceState?.customers || []);
+  const [payments, setPayments] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [renewalRows, setRenewalRows] = useState([]);
   const [customerPremises, setCustomerPremises] = useState({});
-  const [itemsCatalog, setItemsCatalog] = useState(() => cachedInvoiceState?.itemsCatalog || []);
-  const [employees, setEmployees] = useState(() => cachedInvoiceState?.employees || []);
+  const [itemsCatalog, setItemsCatalog] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [leadSourceOptions, setLeadSourceOptions] = useState(() => [...DEFAULT_LEAD_SOURCES]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
@@ -1307,6 +1216,11 @@ export default function InvoiceDashboard() {
   const [addressDraftTarget, setAddressDraftTarget] = useState('shipping');
   const [shippingAddressDraft, setShippingAddressDraft] = useState(emptyAddressDraft);
   const [showModal, setShowModal] = useState(() => canRestoreNewContractDraft);
+  const [restoredDraftDirty, setRestoredDraftDirty] = useState(() => Boolean(canRestoreNewContractDraft && savedNewContractDraft.dirty));
+  const [draftDirty, setDraftDirty] = useState(false);
+  useLayoutEffect(() => {
+    if (showModal && !contractViewOnly && draftDirty) return guardInvoiceDraftNavigation();
+  }, [showModal, contractViewOnly, draftDirty]);
   const [modalOpenedFromContract, setModalOpenedFromContract] = useState(() => Boolean(
     canRestoreNewContractDraft
       ? savedNewContractDraft?.modalOpenedFromContract
@@ -1318,9 +1232,37 @@ export default function InvoiceDashboard() {
   const [showInvoiceNumberPrefs, setShowInvoiceNumberPrefs] = useState(false);
   const [invoiceNumberPrefs, setInvoiceNumberPrefs] = useState(defaultInvoiceNumberPrefs);
   const [invoiceNumberPrefsDraft, setInvoiceNumberPrefsDraft] = useState(() => toInvoiceNumberPrefsDraft(defaultInvoiceNumberPrefs));
+  const overlayTitle = useId();
+  const numberDialog = useRef(null);
+  const billingDialog = useRef(null);
+  const shippingDialog = useRef(null);
+  const addressDialog = useRef(null);
+  const initialAddressDraft = useRef(null);
+  useLayoutEffect(() => {
+    initialAddressDraft.current = editingShippingAddressId ? shippingAddressDraft : null;
+  }, [editingShippingAddressId]);
+
+  const closeAddressEditor = () => {
+    setEditingShippingAddressId('');
+    setShippingAddressDraft(emptyAddressDraft);
+  };
+  const closeShippingPicker = () => {
+    setShowShippingAddressPicker(false);
+    closeAddressEditor();
+  };
+  usePortalOverlay(showInvoiceNumberPrefs, numberDialog, () => {
+    const changed = JSON.stringify(invoiceNumberPrefsDraft) !== JSON.stringify(toInvoiceNumberPrefsDraft(invoiceNumberPrefs));
+    if (!changed || window.confirm('Discard unsaved changes?')) setShowInvoiceNumberPrefs(false);
+  });
+  usePortalOverlay(showBillingAddressPicker, billingDialog, () => setShowBillingAddressPicker(false));
+  usePortalOverlay(showShippingAddressPicker, shippingDialog, closeShippingPicker);
+  usePortalOverlay(showShippingAddressPicker && Boolean(editingShippingAddressId), addressDialog, () => {
+    if (initialAddressDraft.current === shippingAddressDraft || window.confirm('Discard unsaved changes?')) closeAddressEditor();
+  });
+
   const [companySettings, setCompanySettings] = useState({});
-  const [settingsHydrated, setSettingsHydrated] = useState(Boolean(cachedInvoiceState));
-  const [invoicesHydrated, setInvoicesHydrated] = useState(Boolean(cachedInvoiceState));
+  const [settingsHydrated, setSettingsHydrated] = useState(false);
+  const [invoicesHydrated, setInvoicesHydrated] = useState(false);
   const [invoicesLoadedFromApi, setInvoicesLoadedFromApi] = useState(false);
   const [form, setForm] = useState(() => (canRestoreNewContractDraft && savedNewContractDraft?.form ? savedNewContractDraft.form : emptyForm));
   const [serviceScheduleDraft, setServiceScheduleDraft] = useState(() => (
@@ -1358,9 +1300,6 @@ export default function InvoiceDashboard() {
   });
   const [resizingInvoiceColumn, setResizingInvoiceColumn] = useState('');
   const [visibleColumns, setVisibleColumns] = useState(() => {
-    if (Array.isArray(cachedInvoiceState?.visibleColumns) && cachedInvoiceState.visibleColumns.length > 0) {
-      return normalizeInvoiceVisibleColumns(cachedInvoiceState.visibleColumns);
-    }
     const saved = localStorage.getItem('invoice_visible_columns');
     if (!saved) return [...defaultInvoiceVisibleColumns];
     try {
@@ -1927,7 +1866,10 @@ export default function InvoiceDashboard() {
     try {
       const [invoicesRes, paymentsRes] = await Promise.all([
         axios.get(`${API_BASE_URL}/api/invoices`),
-        axios.get(`${API_BASE_URL}/api/payments`)
+        axios.get(`${API_BASE_URL}/api/payments`).catch((error) => {
+          if (error.response?.status === 403) setPayments([]);
+          throw error;
+        })
       ]);
       const nextInvoices = Array.isArray(invoicesRes.data) ? invoicesRes.data : [];
       const nextPayments = Array.isArray(paymentsRes.data) ? paymentsRes.data : [];
@@ -1935,10 +1877,6 @@ export default function InvoiceDashboard() {
       setPayments(nextPayments);
       if (!options.preserveSelection) setSelectedIds([]);
       if (!options.preservePage) setPage(1);
-      writeInvoiceDashboardCache({
-        invoices: nextInvoices,
-        payments: nextPayments
-      });
       setInvoicesLoadedFromApi(true);
       setInvoiceListState('ready');
     } catch (error) {
@@ -1955,12 +1893,16 @@ export default function InvoiceDashboard() {
     if (masterDataLoadRef.current) return;
     masterDataLoadRef.current = true;
     try {
+      const load = (resource, clear) => axios.get(`${API_BASE_URL}/api/${resource}`).catch((error) => {
+        if (error.response?.status === 403) clear();
+        throw error;
+      });
       const [customersRes, itemsRes, employeesRes, settingsRes, renewalsRes] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/customers`),
-        axios.get(`${API_BASE_URL}/api/items`),
-        axios.get(`${API_BASE_URL}/api/employees`),
-        axios.get(`${API_BASE_URL}/api/settings`),
-        axios.get(`${API_BASE_URL}/api/renewals`)
+        load('customers', () => { setCustomers([]); setCustomerPremises({}); }),
+        load('items', () => { setItemsCatalog([]); }),
+        load('employees', () => { setEmployees([]); }),
+        load('settings', () => { setCompanySettings({}); }),
+        load('renewals', () => { setRenewalRows([]); })
       ]);
       let nextLeadSources = [...DEFAULT_LEAD_SOURCES];
       try {
@@ -2010,14 +1952,6 @@ export default function InvoiceDashboard() {
       };
       setCompanySettings(nextCompanySettings);
       setSettingsHydrated(true);
-      writeInvoiceDashboardCache({
-        customers: nextCustomers,
-        itemsCatalog: nextItemsCatalog,
-        employees: nextEmployees,
-        companySettings: nextCompanySettings,
-        invoiceNumberPrefs: prefs,
-        visibleColumns: nextVisibleColumns
-      });
     } catch (error) {
       console.error('Failed to load master data for invoice form', error);
     } finally {
@@ -2365,9 +2299,11 @@ export default function InvoiceDashboard() {
       serviceScheduleExpanded,
       serviceScheduleTime,
       showModal,
+      dirty: draftDirty,
       modalOpenedFromContract
     });
   }, [
+    draftDirty,
     editingId,
     form,
     modalOpenedFromContract,
@@ -2404,6 +2340,8 @@ export default function InvoiceDashboard() {
 
   const closeInvoiceModal = () => {
     clearInvoiceDraftCache();
+    setRestoredDraftDirty(false);
+    setDraftDirty(false);
     invoiceNumberAutoSeededRef.current = false;
     invoiceNumberManuallyEditedRef.current = false;
     setShowBillingAddressPicker(false);
@@ -3536,6 +3474,7 @@ export default function InvoiceDashboard() {
       return;
     }
 
+    const renewalFocusOwner = getPortalUser();
     try {
       setIsSaving(true);
       setSaveError('');
@@ -3560,6 +3499,8 @@ export default function InvoiceDashboard() {
       setServiceScheduleErrors({});
       setModalOpenedFromContract(false);
       clearInvoiceDraftCache();
+      setRestoredDraftDirty(false);
+      setDraftDirty(false);
       await loadInvoices();
       if (pdfPreview.open && String(pdfPreview.invoiceId || '') === String(editingId || '')) {
         const refreshedPdfUrl = addPdfCacheBust(`${API_BASE_URL}/api/invoices/${editingId}/pdf`);
@@ -3574,11 +3515,7 @@ export default function InvoiceDashboard() {
       triggerRenewalsRefresh();
       if (String(payload.customerType || '').trim().toLowerCase() === 'renewal') {
         const renewalSync = savedInvoice?.renewalSync || null;
-        triggerRenewalsFocus({
-          renewalId: renewalSync?.renewalId || '',
-          renewalDisplayId: renewalSync?.renewalDisplayId || '',
-          customerName: renewalSync?.customerName || payload.customerName || ''
-        });
+        triggerRenewalsFocus(renewalSync?.renewalId, renewalFocusOwner);
       }
       triggerDashboardRefresh();
       if (modalOpenedFromContract) {
@@ -3933,9 +3870,6 @@ export default function InvoiceDashboard() {
     '--mobile-table-columns': invoiceMobileColumnWidths.join(' '),
     '--mobile-table-min-width': `${invoiceTableMinWidth}px`
   };
-  const rowActionButtonStyle = isCompactInvoiceViewport
-    ? { ...shell.rowActionButton, width: '28px', height: '28px' }
-    : shell.rowActionButton;
   const ItemDescriptionControl = !editingId && !contractViewOnly ? 'textarea' : 'input';
   const itemMetaGridStyle = isTiny
     ? { ...shell.itemMetaGrid, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }
@@ -4080,7 +4014,7 @@ export default function InvoiceDashboard() {
 
   return (
     <section
-      className="crm-page crm-section invoice-dashboard-page glass-content glass-finance-content glass-refined"
+      className="crm-page crm-section invoice-dashboard-page sales-customer-page glass-content glass-finance-content glass-refined"
       style={{
         ...shell.page,
         visibility: hideInvoiceShellWhileOpeningModal ? 'hidden' : 'visible'
@@ -4090,13 +4024,13 @@ export default function InvoiceDashboard() {
         <div className="portal-page-title-slot" style={shell.titleWrap}>
           <PageHeaderTitle kind="invoices" title="All Invoices" subtitle="View invoices, payment status and customer balances." />
         </div>
-        <div className="glass-header-actions" style={topActionsStyle}>
+        <PageHeaderActions className="glass-header-actions" style={topActionsStyle}>
           <AppButton variant="outline" size="sm" iconLeft={<RefreshCw size={14} />} onClick={loadInvoices}>Refresh</AppButton>
           <AppButton variant="outline" size="sm" iconLeft={<Download size={14} />} onClick={exportData}>Export</AppButton>
           <button
             ref={menuButtonRef}
             type="button"
-            className="portal-toolbar-icon-button" style={toolbarIconButtonStyle}
+            className="portal-toolbar-icon-button crm-icon-button" style={toolbarIconButtonStyle}
             aria-label="More options"
             onClick={() => setShowMoreMenu((prev) => !prev)}
           >
@@ -4120,7 +4054,7 @@ export default function InvoiceDashboard() {
         </div>
       ) : null}
 
-        </div>
+        </PageHeaderActions>
       </div>
 
 
@@ -4248,7 +4182,7 @@ export default function InvoiceDashboard() {
                   if (column.key === 'status') {
                     return (
                       <td key={`${invoice._id}-${column.key}`} style={{ ...shell.cell, ...shell.statusBadge, ...getColumnStyle(column.key), color: getStatusColor(String(invoice.status || '').toUpperCase()) }} data-column={column.key} data-label={column.label}>
-                        <StatusBadge status={String(invoice.status || '').toLowerCase()}>{String(invoice.status || '').toUpperCase()}</StatusBadge>
+                        <StatusBadge status={salesStatusTone(invoice.status)}>{String(invoice.status || '').toUpperCase()}</StatusBadge>
                       </td>
                     );
                   }
@@ -4258,34 +4192,32 @@ export default function InvoiceDashboard() {
                         key={`${invoice._id}-${column.key}`}
                         style={{ ...shell.cell, ...shell.invoiceCell, ...getColumnStyle(column.key) }}
                         data-column={column.key} data-label={column.label}
-                        onClick={() => {
+                      >
+                        <button type="button" className="sales-record-link" aria-label={`Edit invoice ${value}`} onClick={() => {
                           setSelectedIds([invoice._id]);
                           setModalOpenedFromContract(false);
                           setEditingId(invoice._id);
                           setForm(mapInvoiceToForm(invoice));
                           setShowModal(true);
-                        }}
-                      >
-                        {value}
+                        }}>{value}</button>
                       </td>
                     );
                   }
                   return (
-                    <td key={`${invoice._id}-${column.key}`} style={{ ...shell.cell, ...getColumnStyle(column.key) }} data-column={column.key} data-label={column.label}>
+                    <td key={`${invoice._id}-${column.key}`} style={{ ...shell.cell, ...getColumnStyle(column.key) }} className={['amount', 'balanceDue'].includes(column.key) ? 'sales-money-cell' : undefined} data-column={column.key} data-label={column.label}>
                       <span className="crm-cell-wrap">{value}</span>
                     </td>
                   );
                 })}
                 <td style={{ ...shell.cell, ...getColumnStyle('action'), textAlign: 'left', overflow: 'visible' }} data-label="Action">
                   <div style={shell.rowActionWrap}>
-                    <button
-                      type="button"
-                      style={{ ...rowActionButtonStyle, margin: 0 }}
+                    <IconButton
+                      size="lg" label="Preview Invoice"
                       onClick={() => openInvoicePdfPreview(invoice)}
                       title="Preview Invoice"
                     >
                       <FileText size={16} />
-                    </button>
+                    </IconButton>
                   </div>
                 </td>
               </tr>
@@ -4304,11 +4236,20 @@ export default function InvoiceDashboard() {
 
       {showModal ? createPortal(
         <div style={modalOverlayLockedStyle}>
-          <CRMFormModal className={`crm-four-wizard contract-form-wizard glass-dialog glass-refined-dialog${!editingId && !contractViewOnly ? ' new-contract-alignment' : ''}`} style={modalStyle}
+          <CRMFormModal className={`crm-four-wizard contract-form-wizard glass-dialog glass-refined-dialog sales-customer-overlay${!editingId && !contractViewOnly ? ' new-contract-alignment' : ''}`} style={modalStyle}
  title={contractViewOnly ? 'View Contract' : editingId ? 'Edit Contract' : 'New Contract'} subtitle="Manage customer, services, pricing and service schedules." icon={FileText}
  onClose={closeInvoiceModal} onSubmit={handleSubmit} onClick={(event) => event.stopPropagation()} validateStep={validateWizardStep}
  busy={isSaving} error={saveError} trackSubmission inlineErrors associateLabels fieldsetContent readOnly={contractViewOnly}
- dirtyKey={contractViewOnly ? undefined : JSON.stringify([form, serviceScheduleDraft, serviceScheduleRows, serviceScheduleTime])}
+ closeOnEscape={!showInvoiceNumberPrefs && !showBillingAddressPicker && !showShippingAddressPicker} fallbackFocusRef={menuButtonRef}
+ initiallyDirty={restoredDraftDirty} onDirtyChange={setDraftDirty}
+ dirtyKey={contractViewOnly ? undefined : JSON.stringify([
+   {
+     ...form,
+     invoiceNumber: editingId || invoiceNumberManuallyEditedRef.current ? form.invoiceNumber : undefined,
+     termsAndConditions: form.termsAndConditionsEdited ? form.termsAndConditions : undefined
+   },
+   serviceScheduleDraft, serviceScheduleRows, serviceScheduleTime
+ ])}
  cancelAction={<button
                 type="button"
                 style={isMobile ? { ...shell.cancelButton, width: '100%' } : shell.cancelButton}
@@ -5015,9 +4956,9 @@ export default function InvoiceDashboard() {
 
       {showInvoiceNumberPrefs ? createPortal(
         <div style={shell.miniModalOverlay}>
-          <div className="crm-modal-surface glass-dialog glass-refined-dialog" role="dialog" aria-modal="true" style={shell.miniModal}>
+          <div className="crm-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" ref={numberDialog} role="dialog" aria-modal="true" aria-labelledby={`${overlayTitle}-number`} tabIndex={-1} style={shell.miniModal}>
             <div className="crm-modal-surface-header glass-dialog-header" style={shell.miniModalHead}>
-              <h3 style={shell.miniModalTitle}>Configure Invoice Number Preferences</h3>
+              <h3 id={`${overlayTitle}-number`} style={shell.miniModalTitle}>Configure Invoice Number Preferences</h3>
               <CRMModalCloseButton type="button" style={shell.miniCloseButton} onClick={() => setShowInvoiceNumberPrefs(false)} aria-label="Close" />
             </div>
             <div className="crm-modal-surface-body glass-dialog-body" style={shell.miniModalBody}>
@@ -5105,9 +5046,9 @@ export default function InvoiceDashboard() {
 
       {showBillingAddressPicker ? createPortal(
         <div style={shell.addressPickerOverlay}>
-          <div className="crm-modal-surface glass-dialog glass-refined-dialog" role="dialog" aria-modal="true" style={{ ...shell.addressPicker, width: 'min(100%, 640px)' }}>
+          <div className="crm-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" ref={billingDialog} role="dialog" aria-modal="true" aria-labelledby={`${overlayTitle}-billing`} tabIndex={-1} style={{ ...shell.addressPicker, width: 'min(100%, 640px)' }}>
             <div className="crm-modal-surface-header glass-dialog-header" style={shell.addressPickerHead}>
-              <h3 style={shell.addressPickerTitle}>Billing Address</h3>
+              <h3 id={`${overlayTitle}-billing`} style={shell.addressPickerTitle}>Billing Address</h3>
               <CRMModalCloseButton type="button" style={shell.addressPickerCloseButton} onClick={() => setShowBillingAddressPicker(false)} />
             </div>
             <div className="crm-modal-surface-body glass-dialog-body" style={shell.addressList}>
@@ -5136,9 +5077,9 @@ export default function InvoiceDashboard() {
 
       {showShippingAddressPicker ? createPortal(
         <div style={shell.addressPickerOverlay}>
-          <div className="crm-modal-surface glass-dialog glass-refined-dialog" role="dialog" aria-modal="true" style={shell.addressPicker}>
+          <div className="crm-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" ref={shippingDialog} role="dialog" aria-modal="true" aria-labelledby={`${overlayTitle}-shipping`} tabIndex={-1} style={shell.addressPicker}>
             <div className="crm-modal-surface-header glass-dialog-header" style={shell.addressPickerHead}>
-              <h3 style={shell.addressPickerTitle}>Shipping Address</h3>
+              <h3 id={`${overlayTitle}-shipping`} style={shell.addressPickerTitle}>Shipping Address</h3>
               <CRMModalCloseButton type="button" style={shell.addressPickerCloseButton} onClick={() => {
                   setShowShippingAddressPicker(false);
                   setEditingShippingAddressId('');
@@ -5198,9 +5139,9 @@ export default function InvoiceDashboard() {
       , document.body) : null}
       {showShippingAddressPicker && editingShippingAddressId ? createPortal(
         <div style={shell.miniModalOverlay}>
-          <div className="crm-modal-surface glass-dialog glass-refined-dialog" role="dialog" aria-modal="true" style={{ ...shell.miniModal, width: 'min(100%, 900px)' }}>
+          <div className="crm-modal-surface glass-dialog glass-refined-dialog sales-customer-overlay" ref={addressDialog} role="dialog" aria-modal="true" aria-labelledby={`${overlayTitle}-address`} tabIndex={-1} style={{ ...shell.miniModal, width: 'min(100%, 900px)' }}>
             <div className="crm-modal-surface-header glass-dialog-header" style={shell.miniModalHead}>
-              <h3 style={shell.miniModalTitle}>
+              <h3 id={`${overlayTitle}-address`} style={shell.miniModalTitle}>
                 {editingShippingAddressId === 'new' || editingShippingAddressId === 'new-premise' ? 'Add New Address' : 'Edit Address'}
               </h3>
               <div style={shell.miniModalHeadActions}>

@@ -1,9 +1,10 @@
+import '../styles/purchasePresentation.css';
 import { formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import { PageHeaderTitle } from './ui/PageHeader';
 import AppCard from './ui/AppCard';
 import DashboardStatCard from './ui/DashboardStatCard';
-import { SummaryCardGrid } from './ui/PortalPrimitives';
+import { SummaryCardGrid, TableViewport } from './ui/PortalPrimitives';
 import StatusBadge from './ui/StatusBadge';
 import EmptyState from './ui/EmptyState';
 import '../styles/glassContent.css';
@@ -15,7 +16,6 @@ import { useColumnResize } from './table/useColumnResize';
 import RupeeSymbol from './ui/RupeeSymbol';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const VENDOR_PAYMENT_CACHE_KEY = 'vendor_payment_dashboard_cache_v1';
 
 const shell = {
   page: {
@@ -71,11 +71,11 @@ const shell = {
     minHeight: '42px',
     height: 'auto'
   },
-  td: { padding: '10px 12px', borderBottom: '1px solid #F1F5F9', color: 'var(--text-secondary)', fontSize: '13px', verticalAlign: 'top' },
+  td: { padding: '10px 12px', borderBottom: '1px solid var(--border-soft)', color: 'var(--text-secondary)', fontSize: '13px', verticalAlign: 'top' },
   actionButton: {
     border: '1px solid rgba(220,38,38,0.25)',
-    background: '#fff5f5',
-    color: '#b91c1c',
+    background: 'var(--status-danger-bg)',
+    color: 'var(--status-danger-text)',
     borderRadius: '8px',
     padding: '6px 10px',
     fontSize: '12px',
@@ -157,33 +157,10 @@ const normalizeVendorPayments = (vendorBillsRaw) => {
   return rows.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 };
 
-const readVendorPaymentCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(VENDOR_PAYMENT_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeVendorPaymentCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readVendorPaymentCache() || {};
-    window.sessionStorage.setItem(VENDOR_PAYMENT_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
-
 export default function VendorPaymentDashboard() {
-  const [cachedDashboard] = useState(() => readVendorPaymentCache());
-  const [vendorBills, setVendorBills] = useState(() => Array.isArray(cachedDashboard?.vendorBills) ? cachedDashboard.vendorBills : []);
+  const [vendorBills, setVendorBills] = useState([]);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const [status, setStatus] = useState(() => (cachedDashboard ? 'Live vendor expense payment data' : 'Loading vendor payment data...'));
+  const [status, setStatus] = useState('Loading vendor payment data...');
   const loadRequestRef = useRef(null);
 
   const loadData = async (options = {}) => {
@@ -194,9 +171,8 @@ export default function VendorPaymentDashboard() {
         const billsRes = await axios.get(`${API_BASE_URL}/api/vendor-bills`);
         const nextBills = Array.isArray(billsRes.data) ? billsRes.data : [];
         setVendorBills(nextBills);
-        mergeVendorPaymentCache({ vendorBills: nextBills });
       } catch (error) {
-        if (!options.silent && !cachedDashboard) {
+        if (!options.silent) {
           setStatus('Could not load vendor payment data right now.');
           setVendorBills([]);
         }
@@ -220,15 +196,15 @@ export default function VendorPaymentDashboard() {
   useEffect(() => {
     const run = async () => {
       try {
-        await loadData({ silent: Boolean(cachedDashboard) });
+        await loadData({});
         setStatus('Live vendor expense payment data');
       } catch (error) {
         console.error('Vendor payment load failed', error);
-        if (!cachedDashboard) setStatus('Could not load vendor payment data right now.');
+        setStatus('Could not load vendor payment data right now.');
       }
     };
     run();
-  }, [cachedDashboard]);
+  }, []);
 
   useAutoRefresh(async () => {
     await loadData({ silent: true });
@@ -305,8 +281,9 @@ export default function VendorPaymentDashboard() {
   };
 
   return (
-    <section className="vendor-payment-page glass-content glass-finance-content" style={shell.page}>
-      <div className="portal-page-toolbar glass-header"><PageHeaderTitle title="Vendor Payment Dashboard" subtitle={status} icon={WalletCards} /></div>
+    <section className="vendor-payment-page purchase-presentation glass-content glass-finance-content" style={shell.page}>
+      <div className="portal-page-toolbar glass-header"><PageHeaderTitle title="Vendor Payment Dashboard" subtitle="Review payments and outstanding vendor balances." icon={WalletCards} /></div>
+      <div className="portal-state" role="status" aria-live="polite">{status}</div>
       <SummaryCardGrid className="glass-summary-grid" aria-label="Vendor payment summary">
         <DashboardStatCard variant="glass" title="Total Paid to Vendors" value={formatINR(summary.totalPaid)} icon={<WalletCards size={22} />} tone="var(--status-active-text)" />
         <DashboardStatCard variant="glass" title="Outstanding Vendor Due" value={formatINR(summary.totalDue)} icon={<WalletCards size={22} />} tone="var(--status-pending-text)" />
@@ -314,7 +291,7 @@ export default function VendorPaymentDashboard() {
       </SummaryCardGrid>
 
       <AppCard className="glass-surface glass-register-panel" style={{ overflow: 'visible' }} bodyStyle={{ padding: 0 }} title={<span className="glass-panel-title"><WalletCards size={18} aria-hidden="true" />Recent Vendor Payments (Expense Tracking)</span>}>
-        <div className="responsive-table glass-register-scroll">
+        <TableViewport className="glass-register-scroll" label="Vendor payment records">
           <table className="portal-data-table" style={tableStyle}>
             <colgroup>{paymentColumns.map((key) => <col key={key} style={{ width: `${getColumnWidth(key) || paymentColumnWidths[key] || 100}px` }} />)}</colgroup>
             <thead>
@@ -340,7 +317,7 @@ export default function VendorPaymentDashboard() {
                     <td style={cellStyle('billNo')}>{row.billNo}</td>
                     <td style={cellStyle('vendorName')}>{row.vendorName}</td>
                     <td style={cellStyle('mode', 'center')}>{row.mode}</td>
-                    <td style={{ ...cellStyle('amount', 'center'), fontWeight: 800, color: '#111827' }}>{formatINR(row.amount)}</td>
+                    <td style={{ ...cellStyle('amount', 'center'), fontWeight: 800, color: 'var(--text-primary)' }}>{formatINR(row.amount)}</td>
                     <td style={cellStyle('status', 'center')}><StatusBadge status={String(row.status || '').toLowerCase()}>{row.status}</StatusBadge></td>
                     <td style={cellStyle('action', 'center')}>
                       <button type="button" style={shell.actionButton} onClick={() => deletePaymentEntry(row)}>
@@ -352,7 +329,7 @@ export default function VendorPaymentDashboard() {
               )}
             </tbody>
           </table>
-        </div>
+        </TableViewport>
       </AppCard>
     </section>
   );

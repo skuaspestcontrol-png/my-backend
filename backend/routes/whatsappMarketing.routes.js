@@ -16,7 +16,8 @@ function createWhatsAppMarketingRouter(deps) {
   router.get('/whatsapp-marketing/campaigns/:id', controller.getCampaign);
   router.post('/whatsapp-marketing/campaigns/:id/action', controller.updateCampaignStatus);
 
-  controller.startScheduler();
+  if (typeof deps.deferScheduler === 'function') deps.deferScheduler(controller.startScheduler);
+  else if (!deps.guardedStartup) controller.startScheduler();
 
   return router;
 }

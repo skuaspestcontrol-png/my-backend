@@ -1,3 +1,8 @@
+import '../styles/hrPresentation.css';
+import PageHeader from './ui/PageHeader';
+import AppButton from './ui/AppButton';
+import { FilterBar, FormField, TableViewport } from './ui/PortalPrimitives';
+import StatusBadge from './ui/StatusBadge';
 import { formatPortalDate } from '../utils/portalDateTime';
 import { formatRupees } from '../utils/currencyDisplay';
 import { CRMFormModal, CRMFormStep, CRMFormReview } from './ui/CRMFormWizard';
@@ -14,7 +19,6 @@ import { PHONE_VALIDATION_ERROR, normalizeIndianMobileNumber } from '../utils/ph
 import { triggerDashboardRefresh } from '../utils/dashboardRefresh';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const EMPLOYEE_MASTER_CACHE_KEY = 'employee_master_cache_v1';
 
 const roles = ['Sales', 'Sales Person', 'Technician', 'Operations'];
 const genderOptions = ['Male', 'Female'];
@@ -285,6 +289,19 @@ const getFileNameFromPath = (value) => {
   return decodeURIComponent(parts[parts.length - 1] || '');
 };
 
+const employmentTone = {
+  Active: 'active',
+  Inactive: 'neutral',
+  Resigned: 'danger'
+};
+
+function EmployeeEmploymentBadge({ employee }) {
+  const status = normalizeEmploymentStatus(
+    employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active')
+  );
+  return <StatusBadge status={employmentTone[status]}>{status}</StatusBadge>;
+}
+
 const employeeDisplayName = (employee) => [employee.firstName, employee.lastName].filter(Boolean).join(' ').trim() || employee.empCode || 'Unnamed';
 const isPortalEligibleRole = (roleValue) => {
   const role = String(roleValue || '').trim().toLowerCase();
@@ -361,37 +378,9 @@ const normalizeEmployee = (employee = {}) => {
   };
 };
 
-const readEmployeeMasterCache = () => {
-  try {
-    const raw = window.sessionStorage.getItem(EMPLOYEE_MASTER_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      settings: parsed.settings || { employeeCodePrefix: 'EMP-', employeeCodeNextNumber: 1001, employeeCodePadding: 4 }
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeEmployeeMasterCache = (employees = [], settings = {}) => {
-  try {
-    window.sessionStorage.setItem(EMPLOYEE_MASTER_CACHE_KEY, JSON.stringify({
-      employees: Array.isArray(employees) ? employees : [],
-      settings: settings || {},
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage issues.
-  }
-};
-
 export default function EmployeeMaster() {
-  const [cachedEmployeeData] = useState(() => readEmployeeMasterCache());
-  const [employees, setEmployees] = useState(() => cachedEmployeeData?.employees || []);
-  const [settings, setSettings] = useState(() => cachedEmployeeData?.settings || { employeeCodePrefix: 'EMP-', employeeCodeNextNumber: 1001, employeeCodePadding: 4 });
+  const [employees, setEmployees] = useState([]);
+  const [settings, setSettings] = useState(() => ({ employeeCodePrefix: 'EMP-', employeeCodeNextNumber: 1001, employeeCodePadding: 4 }));
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState('');
   const [form, setForm] = useState(defaultForm);
@@ -504,7 +493,6 @@ export default function EmployeeMaster() {
         const nextSettings = settingsRes.data || {};
         setEmployees(nextEmployees);
         setSettings(nextSettings);
-        writeEmployeeMasterCache(nextEmployees, nextSettings);
       } catch (error) {
         if (!silent) {
           throw error;
@@ -514,20 +502,19 @@ export default function EmployeeMaster() {
     })();
 
     loadRequestRef.current = request;
-    request.finally(() => {
-      if (loadRequestRef.current === request) {
-        loadRequestRef.current = null;
-      }
-    });
+    const release = () => {
+      if (loadRequestRef.current === request) loadRequestRef.current = null;
+    };
+    request.then(release, release);
     return request;
   };
 
   useEffect(() => {
-    loadData({ silent: Boolean(cachedEmployeeData) }).catch((error) => {
+    loadData().catch((error) => {
       console.error('Failed to load employee data', error);
       setStatus('Failed to load employee records.');
     });
-  }, [cachedEmployeeData]);
+  }, []);
 
   useAutoRefresh(() => loadData({ silent: true }), { enabled: !showModal });
 
@@ -795,42 +782,23 @@ export default function EmployeeMaster() {
 
   return (
     <section className="employee-master-page" style={shell.page}>
-      <div data-page-toolbar="true" style={shell.topbar}>
-        <h2 style={shell.title}>Employee Master</h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <label style={{ display: 'grid', gap: '4px' }}>
-            <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#64748b' }}>
-              Search
-            </span>
-            <input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search employee"
-              style={{ ...shell.input, minHeight: '32px', height: '32px', width: '184px', padding: '0 10px', fontSize: '13px' }}
-            />
-          </label>
-          <label style={{ display: 'grid', gap: '4px' }}>
-            <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#64748b' }}>
-              Filter by status
-            </span>
-            <select
-              value={employmentFilter}
-              onChange={(event) => setEmploymentFilter(event.target.value)}
-              style={{ ...shell.input, minHeight: '32px', height: '32px', width: '152px', padding: '0 10px', fontSize: '13px' }}
-            >
-              {employeeStatusFilters.map((entry) => (
-                <option key={entry} value={entry}>{entry}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" style={shell.addBtn} onClick={openAddEmployee}>
-            <Plus size={16} /> Add Employee
-          </button>
-        </div>
-      </div>
+      <PageHeader variant="glass" kind="customers" title="Employee Master"
+        action={<AppButton type="button" iconLeft={<Plus size={16} />} onClick={openAddEmployee}>Add Employee</AppButton>}
+      />
+      <FilterBar className="employee-filters">
+        <FormField label="Search">
+          <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search employee" style={shell.input} />
+        </FormField>
+        <FormField label="Filter by status">
+          <select value={employmentFilter} onChange={(event) => setEmploymentFilter(event.target.value)} style={shell.input}>
+            {employeeStatusFilters.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+          </select>
+        </FormField>
+      </FilterBar>
+      {status && !showModal ? <p role="status" className="portal-state">{status}</p> : null}
 
-      <div style={shell.tableWrap}>
-        <table style={tableStyle}>
+      <TableViewport label="Employee records" style={shell.tableWrap}>
+        <table className="portal-data-table" style={tableStyle}>
           <colgroup>
             {employeeColumns.map((column) => (
               <col key={column.key} style={{ width: `${getColumnWidth(column.key)}px` }} />
@@ -861,31 +829,7 @@ export default function EmployeeMaster() {
                   <td style={{ ...bodyCellStyle('name'), fontWeight: 600 }}>{employeeDisplayName(employee)}</td>
                   <td style={bodyCellStyle('role', 'center')}>{employee.role || '-'}</td>
                   <td style={bodyCellStyle('employment', 'center')}>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        minHeight: '24px',
-                        padding: '0 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(159, 23, 77, 0.16)',
-                        background: normalizeEmploymentStatus(employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active')) === 'Resigned'
-                          ? 'rgba(220, 38, 38, 0.08)'
-                          : normalizeEmploymentStatus(employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active')) === 'Inactive'
-                            ? 'rgba(148, 163, 184, 0.16)'
-                            : 'rgba(16, 185, 129, 0.10)',
-                        color: normalizeEmploymentStatus(employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active')) === 'Resigned'
-                          ? '#b91c1c'
-                          : normalizeEmploymentStatus(employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active')) === 'Inactive'
-                            ? '#475569'
-                            : '#15803d',
-                        fontSize: '11px',
-                        fontWeight: 700
-                      }}
-                    >
-                      {normalizeEmploymentStatus(employee.employmentStatus || employee.employment_status || (employee.resignationDate || employee.resignation_date ? 'Resigned' : 'Active'))}
-                    </span>
+                    <EmployeeEmploymentBadge employee={employee} />
                   </td>
                   <td style={bodyCellStyle('details', 'center')}>
                     <button
@@ -912,8 +856,8 @@ export default function EmployeeMaster() {
                   </td>
                   <td style={bodyCellStyle('actions', 'center')}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
-                      <button type="button" onClick={() => openEditEmployee(employee)} style={{ ...shell.rowActionBtn, width: '30px', height: '30px', minHeight: '30px', color: 'var(--color-primary-dark)' }}><Edit size={16} strokeWidth={2.25} /></button>
-                      <button type="button" onClick={() => deleteEmployee(employee._id)} style={{ ...shell.rowActionBtn, width: '30px', height: '30px', minHeight: '30px', color: '#dc2626' }}><Trash2 size={16} strokeWidth={2.25} /></button>
+                      <button type="button" aria-label={`Edit ${employeeDisplayName(employee)}`} onClick={() => openEditEmployee(employee)} style={{ ...shell.rowActionBtn, width: '30px', height: '30px', minHeight: '30px', color: 'var(--color-primary-dark)' }}><Edit size={16} strokeWidth={2.25} /></button>
+                      <button type="button" aria-label={`Delete ${employeeDisplayName(employee)}`} onClick={() => deleteEmployee(employee._id)} style={{ ...shell.rowActionBtn, width: '30px', height: '30px', minHeight: '30px', color: '#dc2626' }}><Trash2 size={16} strokeWidth={2.25} /></button>
                     </div>
                   </td>
                 </tr>
@@ -954,13 +898,13 @@ export default function EmployeeMaster() {
             )}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
 
       {showModal ? createPortal(
         <div style={shell.modalOverlay}>
           <CRMFormModal className="crm-four-wizard employee-master-modal" style={shell.modal}
  title={editingId ? 'Edit Employee' : 'Add Employee'} subtitle="Manage employee information, employment and access." icon={UserRound}
- onClose={closeModal} onSubmit={handleSave} validateStep={validateWizardStep} busy={isSaving} error={/failed|error/i.test(status) ? status : ''} notice={!/failed|error/i.test(status) ? status : ''} trackSubmission inlineErrors associateLabels
+ onClose={closeModal} onSubmit={handleSave} validateStep={validateWizardStep} busy={isSaving} error={/failed|error/i.test(status) ? status : ''} notice={!/failed|error/i.test(status) ? status : ''} trackSubmission inlineErrors associateLabels closeOnEscape
  dirtyKey={JSON.stringify([form, profilePhotoFile && {name:profilePhotoFile.name,size:profilePhotoFile.size,lastModified:profilePhotoFile.lastModified}])}
  cancelAction={<button type="button" style={shell.cancelBtn} onClick={closeModal}>Cancel</button>} submitAction={<button data-modal-primary="true"   type="submit" style={shell.saveBtn} disabled={isSaving}>
                   {isSaving ? 'Saving...' : editingId ? 'Update Employee' : 'Submit'}

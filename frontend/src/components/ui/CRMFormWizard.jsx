@@ -1,5 +1,5 @@
 import { formatPortalReviewValue } from '../../utils/portalDateTime';
-import { Children, cloneElement, createContext, useEffect, useId, useRef, useState } from 'react';
+import { Children, cloneElement, createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { CRMModal, CRMModalHeader, CRMModalBody, CRMModalFooter, CRMFormActions } from './CRMForm';
 import '../../styles/crmFormWizard.css';
@@ -29,7 +29,7 @@ export function CRMFormReview({ groups }) {
 // Panels stay mounted: caller-owned values, refs, autocomplete and embedded drafts survive navigation.
 // Validation is read-only; only the final submit invokes the original save callback.
 export function CRMFormModal({ children, title, subtitle, icon, onClose, onSubmit, validateStep, busy = false,
-  error, notice, cancelAction, submitAction, className = '', trackSubmission = false, dirtyKey, inlineErrors = false, associateLabels = false, fieldsetContent = false, readOnly = false, ...props }) {
+  error, notice, cancelAction, submitAction, className = '', trackSubmission = false, dirtyKey, initiallyDirty = false, onDirtyChange, inlineErrors = false, associateLabels = false, fieldsetContent = false, readOnly = false, closeOnEscape = false, onKeyDown, ...props }) {
   const steps = Children.toArray(children);
   const id = useId();
   const [active, setActive] = useState(0);
@@ -38,11 +38,20 @@ export function CRMFormModal({ children, title, subtitle, icon, onClose, onSubmi
   const [pending, setPending] = useState(false);
   const locked = busy || pending;
   const initialDirtyKey = useRef(dirtyKey), touched = useRef(false), labelSequence = useRef(0);
+  const dirty = dirtyKey !== undefined && (initiallyDirty || (touched.current && dirtyKey !== initialDirtyKey.current));
   useEffect(() => { if (!touched.current) initialDirtyKey.current = dirtyKey; }, [dirtyKey]);
+  useLayoutEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const requestClose = (event, action = onClose) => {
     if (locked || submitting.current) return;
-    if (dirtyKey !== undefined && touched.current && dirtyKey !== initialDirtyKey.current && !window.confirm('Discard unsaved changes?')) return;
+    if (dirty && !window.confirm('Discard unsaved changes?')) return;
     action?.(event);
+  };
+  const handleKeyDown = (event) => {
+    onKeyDown?.(event);
+    if (!closeOnEscape || event.defaultPrevented || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    requestClose(event);
   };
   const markInput = () => { touched.current = true; };
   const markAction = (event) => { if (event.target.closest('.crm-wizard-panel button')) touched.current = true; };
@@ -110,7 +119,7 @@ export function CRMFormModal({ children, title, subtitle, icon, onClose, onSubmi
     if (trackSubmission) setPending(true);
     try { await onSubmit(event); } finally { submitting.current = false; if (trackSubmission) setPending(false); }
   };
-  return <CRMModal {...props} as="form" noValidate className={`crm-form-wizard ${className}`} onSubmit={submit} aria-labelledby={`${id}-title`} aria-busy={locked} onInputCapture={markInput} onChangeCapture={markInput} onClickCapture={markAction}>
+  return <CRMModal {...props} as="form" noValidate className={`crm-form-wizard ${className}`} onSubmit={submit} onKeyDown={closeOnEscape ? handleKeyDown : onKeyDown} aria-labelledby={`${id}-title`} aria-busy={locked} onInputCapture={markInput} onChangeCapture={markInput} onClickCapture={markAction}>
     <CRMModalHeader title={title} subtitle={subtitle} icon={icon} titleId={`${id}-title`} onClose={requestClose} closeDisabled={locked} />
     <CRMFormInteractionContext.Provider value={markInput}><div className="crm-wizard-workspace" ref={workspace}>
       <CRMFormStepper steps={steps.map(step => step.props)} activeStep={active} reachedStep={reached} disabled={locked} onNavigate={navigate} id={id} />

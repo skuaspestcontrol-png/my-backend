@@ -1,33 +1,28 @@
+import '../../styles/reportPresentation.css';
+
+import '../../styles/inventoryPresentation.css';
 import { formatPortalDate } from '../../utils/portalDateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FileDown, RefreshCcw } from 'lucide-react';
 import AppButton from '../../components/ui/AppButton';
+import StatusBadge from '../../components/ui/StatusBadge';
 import AppCard from '../../components/ui/AppCard';
 import AppInput from '../../components/ui/AppInput';
 import AppSelect from '../../components/ui/AppSelect';
 import EmptyState from '../../components/ui/EmptyState';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
+import { ErrorState, LoadingState, TableViewport } from '../../components/ui/PortalPrimitives';
 import PageHeader from '../../components/ui/PageHeader';
 import { apiGet, exportUrl, formatCurrentStockDisplay, money, number, reportTypes, safeRows, stockCategories, movementTypes, stockCategoryDisplayLabel } from './stockApi';
 
 const tableStyle = { width: '100%', borderCollapse: 'separate', borderSpacing: 0 };
 const cellStyle = { padding: '10px 12px', borderBottom: '1px solid var(--color-border)', fontSize: 13, verticalAlign: 'top' };
-const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#6B7280', fontWeight: 800, whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
-const greenColor = '#16A34A';
-const redColor = '#DC2626';
-const blackColor = '#111827';
-const badgeStyle = (status) => {
+const headerCellStyle = { ...cellStyle, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--table-header-text)', fontWeight: 800, whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', lineHeight: 1.2, minHeight: '42px', height: 'auto' };
+const stockStatusTone = (status) => {
   const value = String(status || '').toLowerCase();
-  let bg = '#F3F4F6';
-  let fg = blackColor;
-  if (value === 'in stock' || value === 'excellent') {
-    bg = '#DCFCE7';
-    fg = greenColor;
-  } else if (value === 'low stock' || value === 'out of stock' || value === 'expired' || value === 'expiring soon') {
-    bg = '#FEE2E2';
-    fg = redColor;
-  }
-  return { display: 'inline-flex', alignItems: 'center', minHeight: 24, borderRadius: 999, padding: '0 10px', fontSize: 12, fontWeight: 700, background: bg, color: fg };
+  if (value === 'in stock' || value === 'excellent') return 'active';
+  if (value === 'low stock' || value === 'expiring soon') return 'pending';
+  if (value === 'out of stock' || value === 'expired') return 'danger';
+  return 'neutral';
 };
 
 const initialFilters = {
@@ -137,7 +132,7 @@ export default function StockReports() {
                 <td className="table-number-cell" style={cellStyle}>{formatCurrentStockDisplay(row)}</td>
                 <td className="table-number-cell" style={cellStyle}>{number(row.minStockLevel)}</td>
                 <td className="table-number-cell" style={cellStyle}>{money((Number(row.currentStock || 0) * Number(row.purchaseRate || 0)))}</td>
-                <td className="table-status-cell" style={cellStyle}><span style={badgeStyle(row.status)}>{row.status}</span></td>
+                <td className="table-status-cell" style={cellStyle}><StatusBadge status={stockStatusTone(row.status)}>{row.status}</StatusBadge></td>
               </tr>
             ))}
           </tbody>
@@ -179,7 +174,7 @@ export default function StockReports() {
                 <td className="table-number-cell" style={cellStyle}>{number(row.quantity)}</td>
                 <td className="table-number-cell" style={cellStyle}>{money(row.rate)}</td>
                 <td className="table-number-cell" style={cellStyle}>{money(row.totalAmount)}</td>
-                <td className="table-text-cell" style={cellStyle}>{row.batchNumber || '---'}<div style={{ color: '#6B7280', fontSize: 12 }}>{formatPortalDate(row.expiryDate, 'No expiry')}</div></td>
+                <td className="table-text-cell" style={cellStyle}>{row.batchNumber || '---'}<div style={{ color: 'var(--table-header-text)', fontSize: 12 }}>{formatPortalDate(row.expiryDate, 'No expiry')}</div></td>
               </tr>
             ))}
           </tbody>
@@ -223,7 +218,7 @@ export default function StockReports() {
                 <td className="table-text-cell" style={cellStyle}>{stockCategoryDisplayLabel(row.category)}</td>
                 <td className="table-number-cell" style={cellStyle}>{formatCurrentStockDisplay(row)}</td>
                 <td className="table-number-cell" style={cellStyle}>{number(row.minStockLevel)}</td>
-                <td className="table-status-cell" style={cellStyle}><span style={badgeStyle(row.status)}>{row.status}</span></td>
+                <td className="table-status-cell" style={cellStyle}><StatusBadge status={stockStatusTone(row.status)}>{row.status}</StatusBadge></td>
               </tr>
             ))}
           </tbody>
@@ -244,7 +239,7 @@ export default function StockReports() {
                 <td className="table-text-cell" style={cellStyle}>{stockCategoryDisplayLabel(row.category)}</td>
                 <td className="table-text-cell" style={cellStyle}>{formatPortalDate(row.expiryDate, '---')}</td>
                 <td className="table-number-cell" style={cellStyle}>{formatCurrentStockDisplay(row)}</td>
-                <td className="table-status-cell" style={cellStyle}><span style={badgeStyle('Expiring Soon')}>Expiring Soon</span></td>
+                <td className="table-status-cell" style={cellStyle}><StatusBadge status="pending">Expiring Soon</StatusBadge></td>
               </tr>
             ))}
           </tbody>
@@ -277,9 +272,10 @@ export default function StockReports() {
   };
 
   return (
-    <div className="crm-page crm-section stock-management-page" style={{ display: 'grid', gap: 16 }}>
+    <div className="crm-page crm-section stock-management-page phase7-stock-report inventory-presentation" style={{ display: 'grid', gap: 16 }}>
       <PageHeader
-        title="Reports"
+        variant="glass" kind="stock"
+        title="Stock Reports"
         subtitle="Filter stock movements, balances, purchases, usage, low stock, and expiry records."
         action={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -291,7 +287,7 @@ export default function StockReports() {
       />
 
       <AppCard title="Filters" className="crm-filter-card">
-        <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        <div className="inventory-report-filters" style={{ display: 'grid', gap: 12 }}>
           <AppSelect label="Report Type" value={filters.reportType} onChange={(e) => setFilters({ ...filters, reportType: e.target.value })}>
             {reportTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </AppSelect>
@@ -322,7 +318,7 @@ export default function StockReports() {
         </div>
       </AppCard>
 
-      {error ? <AppCard><EmptyState title="Report error" message={error} /></AppCard> : null}
+      {error ? <AppCard><ErrorState message={error} /></AppCard> : null}
 
       <AppCard title={`${reportTypes.find((item) => item.value === filters.reportType)?.label || 'Report'} Summary`} className="crm-kpi-card">
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
@@ -334,11 +330,11 @@ export default function StockReports() {
 
       <AppCard title="Report Table" className="crm-table-card">
         {loading ? (
-          <div style={{ display: 'grid', placeItems: 'center', minHeight: 180 }}><LoadingSpinner size={26} /></div>
+          <LoadingState message="Loading report…" />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <TableViewport label="Stock report records">
             {renderRows()}
-          </div>
+          </TableViewport>
         )}
       </AppCard>
     </div>

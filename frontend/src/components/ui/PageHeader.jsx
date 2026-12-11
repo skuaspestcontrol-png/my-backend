@@ -1,3 +1,4 @@
+import './pageHeader.css';
 import { LayoutGrid, Users, Target, FileText, Receipt, Boxes } from 'lucide-react';
 
 const headingIcons = { customers: Users, leads: Target, contracts: FileText, invoices: Receipt, stock: Boxes };
@@ -10,9 +11,13 @@ export function PageHeaderTitle({ title, subtitle, icon, kind, titleStyle, subti
   </div>;
 }
 
+export function PageHeaderActions({ className = '', children, ...props }) {
+  return <div {...props} className={`portal-page-actions ${className}`.trim()}>{children}</div>;
+}
+
 export default function PageHeader({ title, subtitle, action, titleStyle, subtitleStyle, icon, kind, variant }) {
   return <div className={`crm-page-header portal-page-header portal-page-toolbar ${variant === 'glass' ? 'glass-header' : 'portal-page-toolbar--flush'}`}>
     <PageHeaderTitle title={title} subtitle={subtitle} icon={icon} kind={kind} titleStyle={titleStyle} subtitleStyle={subtitleStyle} />
-    {action ? <div className="crm-page-header-action">{action}</div> : null}
+    {action ? <PageHeaderActions className="crm-page-header-action">{action}</PageHeaderActions> : null}
   </div>;
 }

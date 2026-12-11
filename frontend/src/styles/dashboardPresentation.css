@@ -1,0 +1,31 @@
+.dashboard-main :is(.dashboard-panel, .dashboard-metric-card, .dashboard-target-section),
+.dashboard-main .dashboard-panel-header > * {
+  min-width: 0;
+}
+
+.dashboard-main .dashboard-kpi-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-main .dashboard-panel-header {
+  flex-wrap: wrap;
+}
+
+.dashboard-main :is(a, button, select):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .dashboard-main :is(select, button, a) {
+    min-height: 44px !important;
+  }
+}
+
+
+@media (max-width: 768px) {
+  .management-dashboard .crm-page-header-action button {
+    min-height: 44px !important;
+  }
+}

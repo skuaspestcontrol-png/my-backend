@@ -1,3 +1,4 @@
+import { portalHandoff } from '../utils/portalHandoff';
 import { formatPortalDate } from '../utils/portalDateTime';
 import StatusBadge from './ui/StatusBadge';
 import '../styles/glassContent.css';
@@ -49,7 +50,6 @@ import { SummaryCardGrid, FilterBar, TablePagination } from './ui/PortalPrimitiv
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 const CONTRACT_PAGE_SIZE = 20;
-const CONTRACTS_DASHBOARD_CACHE_KEY = 'contracts_dashboard_cache_v1';
 const CONTRACT_READ_TIMEOUT_MS = 20000;
 const CONTRACTS_SORT_STORAGE_KEY = 'contracts_sort_direction_v1';
 
@@ -513,31 +513,6 @@ const matchesContractInvoiceReference = (invoice, reference) => {
   ].some((candidate) => String(candidate || '').trim().toLowerCase() === target);
 };
 
-const readContractsDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(CONTRACTS_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeContractsDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readContractsDashboardCache() || {};
-    window.sessionStorage.setItem(
-      CONTRACTS_DASHBOARD_CACHE_KEY,
-      JSON.stringify({ ...current, ...patch })
-    );
-  } catch {
-    // Best effort only. Cache failures should never block the dashboard.
-  }
-};
-
   const findCustomerForInvoice = (invoice, customerList = []) =>
     customerList.find((customer) =>
       (invoice.customerId && String(customer._id) === String(invoice.customerId)) ||
@@ -642,10 +617,7 @@ const mergeContractsDashboardCache = (patch) => {
 
 export default function ContractDashboard() {
   const navigate = useNavigate();
-  const [cachedDashboard] = useState(() => readContractsDashboardCache());
-  const hasCachedDashboard = Array.isArray(cachedDashboard?.invoices)
-    && Array.isArray(cachedDashboard?.customers) && Array.isArray(cachedDashboard?.serviceSchedules);
-  const hasLoadedContractsRef = useRef(hasCachedDashboard);
+  const hasLoadedContractsRef = useRef(false);
   const [reportingDay, setReportingDay] = useState(() => toInputDate(new Date()));
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [contractSort, setContractSort] = useState(() => {
@@ -680,13 +652,13 @@ export default function ContractDashboard() {
     search: ''
   });
   const [activeTab, setActiveTab] = useState('Overview');
-  const [invoices, setInvoices] = useState(() => Array.isArray(cachedDashboard?.invoices) ? cachedDashboard.invoices : []);
-  const [customers, setCustomers] = useState(() => Array.isArray(cachedDashboard?.customers) ? cachedDashboard.customers : []);
-  const [serviceSchedules, setServiceSchedules] = useState(() => Array.isArray(cachedDashboard?.serviceSchedules) ? cachedDashboard.serviceSchedules : []);
-  const [payments, setPayments] = useState(() => Array.isArray(cachedDashboard?.payments) ? cachedDashboard.payments : []);
+  const [invoices, setInvoices] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [serviceSchedules, setServiceSchedules] = useState([]);
+  const [payments, setPayments] = useState([]);
   const snapshotRef = useRef(null);
   snapshotRef.current = { invoices, customers, serviceSchedules, payments };
-  const [loading, setLoading] = useState(() => !cachedDashboard);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [selectedContractId, setSelectedContractId] = useState('');
   const [actionMenu, setActionMenu] = useState(null);
@@ -855,7 +827,7 @@ export default function ContractDashboard() {
       const res = await axios.get(`${API_BASE}/api/payment-received`, { timeout: CONTRACT_READ_TIMEOUT_MS, signal });
       return Array.isArray(res.data) ? res.data : [];
     } catch (error) {
-      if (signal?.aborted) return [];
+      if (signal?.aborted || [401, 403].includes(error.response?.status) || axios.isCancel(error)) return [];
       try {
         const remainingMs = CONTRACT_READ_TIMEOUT_MS - Math.max(0, performance.now() - startedAt);
         if (remainingMs <= 0) return [];
@@ -907,7 +879,6 @@ export default function ContractDashboard() {
           setCustomers(snapshot.customers);
           setServiceSchedules(snapshot.serviceSchedules);
           setPayments(snapshot.payments);
-          mergeContractsDashboardCache({ ...snapshot, visibleColumns });
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -961,9 +932,9 @@ export default function ContractDashboard() {
   };
 
   useEffect(() => {
-    loadContractsData({ silent: hasCachedDashboard });
+    loadContractsData();
     return () => contractsAbortRef.current?.abort();
-  }, [hasCachedDashboard]);
+  }, []);
 
   useEffect(() => () => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -972,7 +943,6 @@ export default function ContractDashboard() {
   useAutoRefresh(() => loadContractsData({ silent: true }), { enabled: !customerSummary.open });
 
   useEffect(() => {
-    mergeContractsDashboardCache({ visibleColumns });
   }, [visibleColumns]);
 
   useEffect(() => {
@@ -1685,7 +1655,7 @@ export default function ContractDashboard() {
       return;
     }
     if (tabLabel === 'Schedules') {
-      navigate('/schedule-job', { state: { customerName: selectedContract.customer, contractNumber: selectedContract.contractNo } });
+      navigate('/schedule-job', { state: portalHandoff({ customerName: selectedContract.customer, contractNumber: selectedContract.contractNo }) });
     }
   };
 
@@ -1857,7 +1827,7 @@ export default function ContractDashboard() {
   };
 
   return (
-    <div className="contract-dashboard-page glass-content glass-sales-content" style={shell.page}>
+    <div className="contract-dashboard-page sales-customer-page glass-content glass-sales-content" style={shell.page}>
       <div className="glass-sales-stack" style={shell.card}>
         <div className="portal-contract-header portal-page-toolbar portal-page-toolbar--search glass-header" style={cardTopStyle}>
           <div className="portal-page-title-slot" style={shell.titleWrap}>
@@ -1895,7 +1865,7 @@ export default function ContractDashboard() {
         </SummaryCardGrid>
 
         {!isMobile ? (
-        <div className="glass-tabs" style={quickWrapStyle}>
+        <div className="glass-tabs" role="group" aria-label="Contract status filters" style={quickWrapStyle}>
           <span style={quickLabelStyle}>Quick Filters:</span>
           {quickFilters.map((entry) => {
             const Icon = entry.icon;
@@ -2273,7 +2243,7 @@ export default function ContractDashboard() {
           style={shell.modalOverlay}
           onClick={closeCustomerSummary}
         >
-          <div className="crm-modal-surface glass-dialog" role="dialog" aria-modal="true"
+          <div className="crm-modal-surface glass-dialog sales-customer-overlay" role="dialog" aria-modal="true"
             style={shell.modalCard}
             onClick={(event) => event.stopPropagation()}
           >

@@ -1,0 +1,38 @@
+.hr-dashboard-page > *,
+.employee-master-page > * {
+  min-width: 0;
+}
+
+.employee-master-page .employee-filters {
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+.employee-master-page .employee-filters .portal-field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.employee-master-page .employee-filters :is(input, select) {
+  width: 100%;
+}
+
+:is(.hr-dashboard-page, .employee-master-page, .employee-master-modal) :is(button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  html[data-theme] body :is(.hr-dashboard-page, .employee-master-page, .employee-master-modal) :is(button, select, input, textarea, summary):not([type="hidden"], [type="checkbox"], [type="radio"], [data-column-resize-handle]) {
+    min-height: 44px !important;
+  }
+
+  :is(.hr-dashboard-page, .employee-master-page, .employee-master-modal) button:not([data-column-resize-handle]) {
+    min-width: 44px;
+  }
+}
+
+.hr-dashboard-page .hr-metric h3 {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

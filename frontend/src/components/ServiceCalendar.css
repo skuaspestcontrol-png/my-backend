@@ -226,7 +226,7 @@
   color: var(--calendar-ink) !important;
   background: transparent !important;
   border: 0 !important;
-  font-size: 12px !important;
+  font-size: var(--portal-type-section, 18px) !important;
   line-height: 1.5;
 }
 .service-calendar-modern .service-calendar-selected-body {
@@ -408,4 +408,44 @@ html[data-theme="dark"] .service-calendar-modern .service-calendar-month-panel {
   display: grid;
   gap: 8px;
   padding: 0 12px 12px;
+}
+
+/* Keep the selected day's work visible alongside the calendar whenever space permits. */
+.service-calendar-modern .service-calendar-head .portal-page-heading {
+  min-width: 0;
+}
+
+.service-calendar-modern .service-calendar-workspace {
+  grid-template-columns: minmax(0, 2.4fr) minmax(240px, 1fr);
+  align-items: start;
+}
+
+.service-calendar-modern .service-calendar-selected-card {
+  align-self: start;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .service-calendar-modern .service-calendar-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .service-calendar-modern .service-calendar-controls .service-calendar-refresh {
+    height: 44px !important;
+  }
+  .service-calendar-modern .service-calendar-event-summary {
+    min-height: 44px;
+  }
+}
+
+.service-calendar-modern .service-calendar-selected-head {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-calendar-modern .service-calendar-event-summary > svg {
+    transition: none;
+  }
 }

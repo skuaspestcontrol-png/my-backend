@@ -1,7 +1,10 @@
+import '../styles/attendanceLeavePresentation.css';
+import { PageHeaderTitle } from './ui/PageHeader';
+import { TabBar, TableViewport } from './ui/PortalPrimitives';
 import { formatPortalDateTime, formatPortalDate, formatPortalTime } from '../utils/portalDateTime';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CRMModalCloseButton } from './ui/CRMForm';
+import { CRMModal, CRMModalCloseButton } from './ui/CRMForm';
 import axios from 'axios';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, History, MapPinned, Search, Users } from 'lucide-react';
 import useColumnResize from './table/useColumnResize';
@@ -10,7 +13,6 @@ import { formatDurationHours } from '../utils/duration';
 import './Attendance.css';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const ATTENDANCE_CACHE_KEY = 'attendance_dashboard_cache_v1';
 const leaveTypes = [
   { value: '', label: 'None' },
   { value: 'Casual Leave (CL)', label: 'Casual Leave (CL)' },
@@ -405,24 +407,24 @@ const shell = {
     letterSpacing: '0.02em'
   },
   overtimeBadgePositive: {
-    borderColor: 'rgba(22,163,74,0.34)',
-    background: 'rgba(22,163,74,0.10)',
-    color: '#166534'
+    borderColor: 'var(--border-soft)',
+    background: 'var(--status-active-bg)',
+    color: 'var(--status-active-text)'
   },
   overtimeBadgeWarning: {
-    borderColor: 'rgba(245,158,11,0.34)',
-    background: 'rgba(245,158,11,0.12)',
-    color: '#92400e'
+    borderColor: 'var(--border-soft)',
+    background: 'var(--status-pending-bg)',
+    color: 'var(--status-pending-text)'
   },
   overtimeBadgeSunday: {
-    borderColor: 'rgba(14,116,144,0.28)',
-    background: 'rgba(14,116,144,0.10)',
-    color: '#0f766e'
+    borderColor: 'var(--border-soft)',
+    background: 'var(--status-info-bg)',
+    color: 'var(--status-info-text)'
   },
   overtimeBadgeNeutral: {
     borderColor: 'var(--border-soft)',
-    background: 'rgba(148,163,184,0.12)',
-    color: 'var(--text-secondary)'
+    background: 'var(--status-neutral-bg)',
+    color: 'var(--status-neutral-text)'
   },
   mapBtn: {
     minHeight: '30px',
@@ -624,50 +626,14 @@ const getWeekdayName = (value) => {
   return weekdayNames[parsed.getDay()] || '';
 };
 
-const readAttendanceCache = () => {
-  try {
-    const raw = window.sessionStorage.getItem(ATTENDANCE_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      date: String(parsed.date || ''),
-      month: String(parsed.month || ''),
-      employees: Array.isArray(parsed.employees) ? parsed.employees : [],
-      records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
-      monthRecords: Array.isArray(parsed.monthRecords) ? parsed.monthRecords : [],
-      statusMessage: String(parsed.statusMessage || '')
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeAttendanceCache = (next = {}) => {
-  try {
-    window.sessionStorage.setItem(ATTENDANCE_CACHE_KEY, JSON.stringify({
-      date: String(next.date || ''),
-      month: String(next.month || ''),
-      employees: Array.isArray(next.employees) ? next.employees : [],
-      records: next.records && typeof next.records === 'object' ? next.records : {},
-      monthRecords: Array.isArray(next.monthRecords) ? next.monthRecords : [],
-      statusMessage: String(next.statusMessage || ''),
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage failures.
-  }
-};
-
 export default function Attendance() {
   const initialDate = todayDate();
   const initialMonth = monthFromDate(initialDate);
-  const [cachedAttendanceData] = useState(() => readAttendanceCache());
-  const [date, setDate] = useState(() => cachedAttendanceData?.date || initialDate);
-  const [month, setMonth] = useState(() => cachedAttendanceData?.month || initialMonth);
-  const [employees, setEmployees] = useState(() => cachedAttendanceData?.employees || []);
-  const [records, setRecords] = useState(() => cachedAttendanceData?.records || {});
-  const [monthRecords, setMonthRecords] = useState(() => cachedAttendanceData?.monthRecords || []);
+  const [date, setDate] = useState(() => initialDate);
+  const [month, setMonth] = useState(() => initialMonth);
+  const [employees, setEmployees] = useState([]);
+  const [records, setRecords] = useState({});
+  const [monthRecords, setMonthRecords] = useState([]);
   const [statusMessage, setStatusMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState('Calendar View');
@@ -701,8 +667,7 @@ export default function Attendance() {
     const request = (async () => {
       const attendanceDate = date;
       const attendanceMonth = monthFromDate(attendanceDate) || month;
-      const cachedSelection = readAttendanceCache();
-      const shouldSilenceLoad = silent || Boolean(cachedSelection && cachedSelection.date === attendanceDate && cachedSelection.month === attendanceMonth);
+      const shouldSilenceLoad = silent;
       const weekdayName = getWeekdayName(attendanceDate);
       const sunday = weekdayName === 'Sunday';
       try {
@@ -811,14 +776,6 @@ export default function Attendance() {
         if (!shouldSilenceLoad || nextStatusMessage) {
           setStatusMessage(nextStatusMessage);
         }
-        writeAttendanceCache({
-          date: attendanceDate,
-          month: attendanceMonth,
-          employees: employeeList,
-          records: recordMap,
-          monthRecords: filteredMonthRows,
-          statusMessage: nextStatusMessage
-        });
       } catch (error) {
         console.error('Failed to load attendance', error);
         if (!shouldSilenceLoad) {
@@ -836,7 +793,7 @@ export default function Attendance() {
   useEffect(() => {
     loadData();
     return () => { loadRequestRef.current += 1; };
-  }, [cachedAttendanceData, date, month]);
+  }, [date, month]);
 
   const employeeRows = useMemo(
     () => employees.map((employee) => {
@@ -1195,10 +1152,7 @@ export default function Attendance() {
   return (
     <div className="attendance-page" style={shell.page}>
       <div data-page-toolbar="true" style={shell.topbar}>
-        <div style={shell.titleWrap}>
-          <h2 style={shell.title}>Attendance</h2>
-          <p style={shell.subtitle}>Manage daily attendance, working hours, leaves and employee timelines.</p>
-        </div>
+        <PageHeaderTitle title="Attendance" subtitle="Manage daily attendance, working hours, leaves and employee timelines." icon={CalendarDays} />
         <div style={shell.dateControls}>
           <div className="att-date-actions" style={shell.topbarActions}>
         <button type="button" className="att-today" onClick={() => handleDateChange(todayDate())}>Today</button>
@@ -1246,9 +1200,9 @@ export default function Attendance() {
       </div>
       </div>
 
-      <nav className="att-tabs" aria-label="Attendance views">
+      <TabBar role="group" className="att-tabs" aria-label="Attendance views" revealFocusedTab>
         {['Calendar View', 'Daily View', 'Team View', 'Location View'].map((label) => <button type="button" key={label} aria-pressed={view === label} className={view === label ? 'active' : ''} onClick={() => setView(label)}>{label}</button>)}
-      </nav>
+      </TabBar>
       <div className="att-metrics" aria-label="Selected date attendance totals">
         {[['total', 'Total Employees', totalEmployees, Users], ['present', 'Present', dayCounts.present || 0, Users], ['absent', 'Absent', dayCounts.absent || 0, Users], ['leave', 'On Leave', dayCounts.leave || 0, CalendarDays], ['half-day', 'Half Day', dayCounts['half-day'] || 0, Clock3], ['weekly-off', 'Weekly Off', dayCounts['weekly-off'] || 0, Clock3]].map(([status, label, count, Icon]) => <div className="att-metric" key={status} data-status={status}><span className="att-metric-icon"><Icon size={25} /></span><div><span>{label}</span><strong>{loading ? '—' : count}</strong><small>{status === 'total' ? 'Selected date' : `${percentage(count)}% of employees`}</small></div></div>)}
       </div>
@@ -1346,7 +1300,7 @@ export default function Attendance() {
           </div>
         </div>
       <fieldset className="att-editors" disabled={loading}>
-      <div className="att-table-fit" style={shell.tableWrap}>
+      <TableViewport className="att-table-fit" label="Attendance records" style={shell.tableWrap}>
         <table className="att-records-table" style={{ ...shell.table, minWidth: 0, tableLayout: 'fixed' }}>
           <colgroup>
             {[16, 13, 11, 11, 9, 11, 10, 9, 10].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
@@ -1589,17 +1543,17 @@ export default function Attendance() {
             ) : null}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
       </fieldset>
       </section>
       <p role="status" aria-live="polite" style={shell.footerNote}>{statusMessage || 'Tip: Attendance auto-saves when you change status, leave, or move out of time fields. Overtime follows the 9:30 AM - 5:30 PM shift, and Sunday work is paid normally.'}</p>
 
       {auditModal.open ? (
         createPortal(<div style={shell.modalBg}>
-          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={shell.modal}>
+          <CRMModal className="attendance-dialog" aria-labelledby="attendance-audit-title" onKeyDown={(event) => { if (event.key === 'Escape') setAuditModal({ open: false, loading: false, employeeName: '', items: [] }); }} style={shell.modal}>
             <div className="crm-modal-surface-header" style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center' }}>
               <div>
-                <h3 style={shell.modalTitle}>Attendance Audit</h3>
+                <h3 id="attendance-audit-title" style={shell.modalTitle}>Attendance Audit</h3>
                 <p style={shell.auditMeta}>{auditModal.employeeName} • {formatPortalDate(date)}</p>
               </div>
               <CRMModalCloseButton type="button" style={shell.actionBtn} onClick={() => setAuditModal({ open: false, loading: false, employeeName: '', items: [] })} />
@@ -1616,15 +1570,15 @@ export default function Attendance() {
                 {item.reason ? <p style={shell.footerNote}>Reason: {item.reason}</p> : null}
               </div>
             ))}</div>
-          </div>
+          </CRMModal>
         </div>, document.body)
       ) : null}
       {locationModal.open ? (
         createPortal(<div style={shell.modalBg}>
-          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={{ ...shell.modal, width: 'min(520px, 100%)' }}>
+          <CRMModal className="attendance-dialog" aria-labelledby="attendance-location-title" onKeyDown={(event) => { if (event.key === 'Escape') setLocationModal({ open: false, title: '', address: '', timestamp: '', latitude: null, longitude: null, mapUrl: '' }); }} style={{ ...shell.modal, width: 'min(520px, 100%)' }}>
             <div className="crm-modal-surface-header" style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center' }}>
               <div>
-                <h3 style={shell.modalTitle}>{locationModal.title}</h3>
+                <h3 id="attendance-location-title" style={shell.modalTitle}>{locationModal.title}</h3>
                 <p style={shell.auditMeta}>{formatPortalDateTime(locationModal.timestamp)}</p>
               </div>
               <CRMModalCloseButton type="button" style={shell.actionBtn} onClick={() => setLocationModal({ open: false, title: '', address: '', timestamp: '', latitude: null, longitude: null, mapUrl: '' })} />
@@ -1636,7 +1590,7 @@ export default function Attendance() {
                 <MapPinned size={12} /> Open in Maps
               </a>
             ) : null}</div>
-          </div>
+          </CRMModal>
         </div>, document.body)
       ) : null}
     </div>

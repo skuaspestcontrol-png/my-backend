@@ -1,3 +1,6 @@
+import '../../styles/settingsPresentation.css';
+import { PageHeaderTitle } from '../../components/ui/PageHeader';
+import { TableViewport } from '../../components/ui/PortalPrimitives';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import useColumnResize from '../../components/table/useColumnResize';
@@ -64,9 +67,9 @@ export default function WhatsAppTemplates() {
     minHeight: '28px',
     padding: '0 8px',
     borderRadius: '8px',
-    border: '1px solid #d1d5db',
-    background: '#fff',
-    color: '#334155',
+    border: '1px solid var(--border-soft)',
+    background: 'var(--surface-card)',
+    color: 'var(--text-secondary)',
     fontSize: '11px',
     fontWeight: 700,
     cursor: 'pointer',
@@ -113,30 +116,30 @@ export default function WhatsAppTemplates() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: '12px' }}>
-      <h2 style={{ margin: 0, fontSize: '26px', fontWeight: 800, color: '#111827' }}>WhatsApp Templates</h2>
+    <section className="integration-settings" style={{ display: 'grid', gap: '12px' }}>
+      <PageHeaderTitle title="WhatsApp Templates" />
 
-      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '16px', padding: '14px', display: 'grid', gap: '10px' }}>
-        <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: '1fr 1fr' }}>
-          <input placeholder="Template name" value={form.templateName} onChange={(e) => setForm((p) => ({ ...p, templateName: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '0 12px' }} />
-          <input placeholder="Template type (e.g. invoice_send)" value={form.templateType} onChange={(e) => setForm((p) => ({ ...p, templateType: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '0 12px' }} />
-          <select value={form.sendToType} onChange={(e) => setForm((p) => ({ ...p, sendToType: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '0 12px' }}>
+      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '16px', padding: '14px', display: 'grid', gap: '10px' }}>
+        <div className="integration-grid">
+          <input aria-label="Template name" placeholder="Template name" value={form.templateName} onChange={(e) => setForm((p) => ({ ...p, templateName: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '0 12px' }} />
+          <input aria-label="Template type" placeholder="Template type (e.g. invoice_send)" value={form.templateType} onChange={(e) => setForm((p) => ({ ...p, templateType: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '0 12px' }} />
+          <select aria-label="Recipient type" value={form.sendToType} onChange={(e) => setForm((p) => ({ ...p, sendToType: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '0 12px' }}>
             <option>Customer</option><option>Technician</option><option>Sales</option><option>Admin</option>
           </select>
-          <select value={form.attachmentOption} onChange={(e) => setForm((p) => ({ ...p, attachmentOption: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '0 12px' }}>
+          <select aria-label="Attachment" value={form.attachmentOption} onChange={(e) => setForm((p) => ({ ...p, attachmentOption: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '0 12px' }}>
             <option>None</option><option>Invoice PDF</option><option>Quotation PDF</option><option>Job Card PDF</option><option>Renewal Letter PDF</option><option>Service Report PDF</option><option>Receipt PDF</option><option>Manual Upload</option>
           </select>
         </div>
-        <input placeholder="Official template name (optional)" value={form.officialTemplateName} onChange={(e) => setForm((p) => ({ ...p, officialTemplateName: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '0 12px' }} />
-        <textarea placeholder="Message body with variables" value={form.messageBody} onChange={(e) => setForm((p) => ({ ...p, messageBody: e.target.value }))} style={{ minHeight: '120px', borderRadius: '10px', border: '1px solid #d1d5db', padding: '10px 12px' }} />
+        <input aria-label="Official template name" placeholder="Official template name (optional)" value={form.officialTemplateName} onChange={(e) => setForm((p) => ({ ...p, officialTemplateName: e.target.value }))} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '0 12px' }} />
+        <textarea aria-label="Message body" placeholder="Message body with variables" value={form.messageBody} onChange={(e) => setForm((p) => ({ ...p, messageBody: e.target.value }))} style={{ minHeight: '120px', borderRadius: '10px', border: '1px solid var(--border-soft)', padding: '10px 12px' }} />
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}><input type="checkbox" checked={form.isActive} onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))} /> Active</label>
         <div className="crm-form-actions" style={{ display: 'flex', gap: '10px' }}>
           <button data-modal-primary="true" type="submit" style={{ minHeight: '40px', borderRadius: '10px', border: 'none', background: 'var(--color-primary)', color: '#fff', padding: '0 14px', fontWeight: 800 }}>{editingId ? 'Update Template' : 'Add Template'}</button>
-          {editingId ? <button type="button" onClick={() => { setEditingId(''); setForm(emptyForm); }} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid #d1d5db', background: '#fff', color: '#334155', padding: '0 14px', fontWeight: 700 }}>Cancel</button> : null}
+          {editingId ? <button type="button" onClick={() => { setEditingId(''); setForm(emptyForm); }} style={{ minHeight: '40px', borderRadius: '10px', border: '1px solid var(--border-soft)', background: 'var(--surface-card)', color: 'var(--text-secondary)', padding: '0 14px', fontWeight: 700 }}>Cancel</button> : null}
         </div>
       </form>
 
-      <div style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '16px', overflow: 'auto' }}>
+      <TableViewport label="WhatsApp Templates register" style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '16px', overflow: 'auto' }}>
         <table style={tableStyle}>
           <colgroup>
             {tableKeys.map((key) => <col key={key} style={{ width: `${getColumnWidth(key)}px` }} />)}
@@ -160,8 +163,8 @@ export default function WhatsAppTemplates() {
             ))}
           </tbody>
         </table>
-      </div>
-      {status ? <p style={{ margin: 0, fontSize: '12px', color: '#334155', fontWeight: 700 }}>{status}</p> : null}
+      </TableViewport>
+      {status ? <p role="status" style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 }}>{status}</p> : null}
     </section>
   );
 }

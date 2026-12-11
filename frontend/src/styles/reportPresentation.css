@@ -1,0 +1,22 @@
+:is(.sales-reports-page, .phase7-stock-report, .phase7-payroll-reports) > * {
+  min-width: 0;
+}
+
+:is(.sales-reports-page, .phase7-stock-report, .phase7-payroll-reports) :is(td, output) {
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.sales-reports-page, .phase7-stock-report, .phase7-payroll-reports) :is(button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  html[data-theme] body :is(.sales-reports-page, .phase7-stock-report, .phase7-payroll-reports) :is(input, select, button):not([data-column-resize-handle]) {
+    min-height: 44px !important;
+  }
+}
+
+:is(.sales-reports-page, .phase7-stock-report, .phase7-payroll-reports) td {
+  font-variant-numeric: tabular-nums;
+}

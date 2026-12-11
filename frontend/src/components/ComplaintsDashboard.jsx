@@ -1,3 +1,8 @@
+import PageHeader from './ui/PageHeader';
+import AppButton from './ui/AppButton';
+import DashboardStatCard from './ui/DashboardStatCard';
+import StatusBadge from './ui/StatusBadge';
+import './OperationsPresentation.css';
 import { formatPortalDate } from '../utils/portalDateTime';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,7 +16,6 @@ import { buildTextWhatsAppPayload, sendTextWhatsAppMessage } from '../utils/what
 import WhatsAppPreviewModal from './whatsapp/WhatsAppPreviewModal';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const COMPLAINTS_DASHBOARD_CACHE_KEY = 'complaints_dashboard_cache_v1';
 
 const isContractActive = (invoice) => {
   const items = Array.isArray(invoice?.items) ? invoice.items : [];
@@ -49,34 +53,11 @@ const formatEmployeeName = (entry) => {
   return full || entry.empCode || 'Technician';
 };
 
-const readComplaintsDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(COMPLAINTS_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeComplaintsDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readComplaintsDashboardCache() || {};
-    window.sessionStorage.setItem(COMPLAINTS_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is a performance hint only.
-  }
-};
-
 export default function ComplaintsDashboard() {
-  const [cachedDashboard] = useState(() => readComplaintsDashboardCache());
-  const [complaints, setComplaints] = useState(() => Array.isArray(cachedDashboard?.complaints) ? cachedDashboard.complaints : []);
-  const [customers, setCustomers] = useState(() => Array.isArray(cachedDashboard?.customers) ? cachedDashboard.customers : []);
-  const [employees, setEmployees] = useState(() => Array.isArray(cachedDashboard?.employees) ? cachedDashboard.employees : []);
-  const [activeInvoices, setActiveInvoices] = useState(() => Array.isArray(cachedDashboard?.activeInvoices) ? cachedDashboard.activeInvoices : []);
+  const [complaints, setComplaints] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [activeInvoices, setActiveInvoices] = useState([]);
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState(emptyComplaint);
   const [editingComplaintId, setEditingComplaintId] = useState('');
@@ -120,17 +101,11 @@ export default function ComplaintsDashboard() {
     setActiveInvoices(activeInvoiceRows);
     setEmployees(Array.isArray(employeesRes.data) ? employeesRes.data : []);
     setComplaints(Array.isArray(complaintsRes.data) ? complaintsRes.data : []);
-    mergeComplaintsDashboardCache({
-      complaints: Array.isArray(complaintsRes.data) ? complaintsRes.data : [],
-      customers: activeCustomers,
-      employees: Array.isArray(employeesRes.data) ? employeesRes.data : [],
-      activeInvoices: activeInvoiceRows
-    });
   };
 
   useEffect(() => {
-    loadData({ silent: Boolean(cachedDashboard) }).catch((error) => console.error('complaints load failed', error));
-  }, [cachedDashboard]);
+    loadData({}).catch((error) => console.error('complaints load failed', error));
+  }, []);
 
   useAutoRefresh(() => loadData({ silent: true }), { enabled: !showNew });
 
@@ -297,66 +272,52 @@ export default function ComplaintsDashboard() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: 12, padding: 0, border: 'none', borderRadius: 0, background: 'transparent' }}>
+    <section className="portal-operations portal-operations-complaints">
       {!showNew ? (
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: '#0f172a' }}>Manage Complaints</h2>
-              <p style={{ margin: 0, color: '#64748b', fontWeight: 600, fontSize: 14 }}>View and manage all customer complaints</p>
-            </div>
-            <button type="button" onClick={() => { setEditingComplaintId(''); setForm(emptyComplaint); setShowNew(true); }} style={{ border: '1px solid var(--color-primary)', background: 'var(--color-primary)', color: '#fff', borderRadius: 8, minHeight: 36, padding: '0 14px', fontWeight: 800 }}><Plus size={14} /> New Complaint</button>
+          <PageHeader
+            variant="glass"
+            icon={AlertCircle}
+            title="Manage Complaints"
+            subtitle="View and manage all customer complaints"
+            action={<AppButton type="button" iconLeft={<Plus size={16} />} onClick={() => { setEditingComplaintId(''); setForm(emptyComplaint); setShowNew(true); }}>New Complaint</AppButton>}
+          />
+          <div className="portal-operations-summary">
+            {Object.entries(summary).map(([label, value]) => (
+              <DashboardStatCard key={label} variant="glass" title={label} value={value} />
+            ))}
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2,minmax(0,1fr))' : 'repeat(4,minmax(0,1fr))', gap: 10 }}>
-            {Object.entries(summary).map(([k, v]) => {
-              const tone = k === 'Open'
-                ? { background: '#FCEAD0', color: '#EA580C' }
-                : k === 'In Progress'
-                  ? { background: '#DBEAFE', color: '#2563EB' }
-                  : k === 'Resolved'
-                    ? { background: '#DCFCE7', color: '#166534' }
-                    : { background: '#FCE7F3', color: '#B91C1C' };
-              return (
-                <div key={k} style={{ ...tone, border: '1px solid rgba(15,23,42,0.05)', borderRadius: 12, padding: 12 }}>
-                  <div style={{ fontSize: 30, fontWeight: 800, textAlign: 'center' }}>{v}</div>
-                  <div style={{ fontWeight: 700, textAlign: 'center', fontSize: 13 }}>{k.toUpperCase()}</div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 10, display: 'grid', gap: 8 }}>
+          <div className="portal-operations-panel portal-operations-filters">
             <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
               {['All', 'Open', 'In Progress', 'Resolved'].map((entry) => (
-                <button key={entry} type="button" onClick={() => setStatusFilter(entry)} style={{ border: '1px solid #d1d5db', background: statusFilter === entry ? 'var(--color-primary)' : '#fff', color: statusFilter === entry ? '#fff' : '#334155', borderRadius: 999, minHeight: 30, padding: '0 10px', fontWeight: 800 }}>{entry}</button>
+                <button key={entry} type="button" onClick={() => setStatusFilter(entry)} aria-pressed={statusFilter === entry} className="portal-operations-filter" style={{ border: '1px solid #d1d5db', background: statusFilter === entry ? 'var(--color-primary)' : '#fff', color: statusFilter === entry ? '#fff' : '#334155', borderRadius: 999, minHeight: 30, padding: '0 10px', fontWeight: 800 }}>{entry}</button>
               ))}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-              <input value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)} placeholder="Search customer or mobile" style={{ minHeight: 34, borderRadius: 8, border: '1px solid #d1d5db', padding: '0 8px' }} />
-              <button type="button" onClick={() => { setStatusFilter('All'); setCustomerFilter(''); }} style={{ minHeight: 34, borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontWeight: 800 }}>Clear</button>
+              <input className="portal-operations-search" aria-label="Search customer or mobile" value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)} placeholder="Search customer or mobile" style={{ minHeight: 34, borderRadius: 8, border: '1px solid #d1d5db', padding: '0 8px' }} />
+              <button type="button" onClick={() => { setStatusFilter('All'); setCustomerFilter(''); }} style={{ minHeight: 34, borderRadius: 8, border: '1px solid var(--border-soft)', background: 'var(--surface-card)', color: 'var(--text-primary)', fontWeight: 800 }}>Clear</button>
             </div>
           </div>
 
-          <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden' }} className="crm-table-shell">
-            <table style={{ width: '100%', minWidth: 0, borderCollapse: 'collapse', tableLayout: 'fixed' }} className="crm-compact-table crm-stack-mobile">
-              <thead><tr>{['Complaint', 'Customer', 'Type', 'Priority', 'Status', 'Created', 'Actions'].map((h) => <th key={h} style={{ textAlign: 'left', padding: '11px 10px', fontSize: 12, color: '#64748b', borderBottom: '1px solid var(--color-border)', background: '#f8fafc', fontWeight: 800, letterSpacing: '0.02em' }}>{h}</th>)}</tr></thead>
+          <div style={{ background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden' }} className="crm-table-shell portal-operations-panel portal-operations-complaints-table">
+            <table style={{ width: '100%', minWidth: 0, borderCollapse: 'collapse', tableLayout: 'fixed' }} className="crm-compact-table">
+              <thead><tr>{['Complaint', 'Customer', 'Type', 'Priority', 'Status', 'Created', 'Actions'].map((h) => <th key={h} style={{ textAlign: 'left', padding: '11px 10px', fontSize: 12, color: 'var(--text-secondary)', borderBottom: '1px solid var(--color-border)', background: 'var(--surface-muted)', fontWeight: 800, letterSpacing: '0.02em' }}>{h}</th>)}</tr></thead>
               <tbody>
                 {filteredComplaints.map((entry) => (
                   <tr key={entry._id}>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9', fontSize: 13, fontWeight: 700 }} data-label="Complaint">{entry.ticketNumber || '-'}</td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9', fontSize: 13 }} data-label="Customer"><span className="crm-table-primary crm-cell-wrap">{entry.customerName || '-'}</span></td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9', fontSize: 13 }} data-label="Type">{entry.type || '-'}</td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9' }} data-label="Priority"><span style={{ borderRadius: 999, padding: '4px 9px', background: '#DBEAFE', color: '#2563EB', fontWeight: 700, fontSize: 12 }}>{entry.priority || '-'}</span></td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9' }} data-label="Status"><span style={{ borderRadius: 999, padding: '4px 9px', background: '#F3E8FF', color: '#7C3AED', fontWeight: 700, fontSize: 12 }}>{entry.status || '-'}</span></td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9', fontSize: 13 }} data-label="Created">
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)', fontSize: 13, fontWeight: 700 }} data-label="Complaint">{entry.ticketNumber || '-'}</td>
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }} data-label="Customer"><span className="crm-table-primary crm-cell-wrap">{entry.customerName || '-'}</span></td>
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }} data-label="Type">{entry.type || '-'}</td>
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)' }} data-label="Priority"><span style={{ borderRadius: 999, padding: '4px 9px', background: 'var(--status-info-bg)', color: 'var(--status-info-text)', fontWeight: 700, fontSize: 12 }}>{entry.priority || '-'}</span></td>
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)' }} data-label="Status"><StatusBadge status={entry.status}>{entry.status || '—'}</StatusBadge></td>
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }} data-label="Created">
                       {formatPortalDate(entry.createdAt)}
                     </td>
-                    <td style={{ padding: '10px', borderBottom: '1px solid #f1f5f9' }} data-label="Actions">
+                    <td style={{ padding: '10px', borderBottom: '1px solid var(--border-soft)' }} data-label="Actions">
                       <button
                         type="button"
                         onClick={() => openComplaintActions(entry)}
-                        style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 8, minHeight: 30, padding: '0 9px', cursor: 'pointer' }}
+                        style={{ border: '1px solid #d1d5db', background: 'var(--surface-card)', borderRadius: 8, minHeight: 30, padding: '0 9px', cursor: 'pointer' }}
                         aria-label={`Open actions for complaint ${entry.ticketNumber || entry._id || ''}`}
                         title="Complaint actions"
                       >
@@ -366,7 +327,7 @@ export default function ComplaintsDashboard() {
                   </tr>
                 ))}
                 {filteredComplaints.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 16, textAlign: 'center', color: '#64748b', fontWeight: 700 }}>No complaints found.</td></tr>
+                  <tr><td colSpan={7} style={{ padding: 16, textAlign: 'center', color: 'var(--text-secondary)', fontWeight: 700 }}>No complaints found.</td></tr>
                 ) : null}
               </tbody>
             </table>
@@ -376,19 +337,19 @@ export default function ComplaintsDashboard() {
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 36, fontWeight: 800, color: '#374151' }}>New Complaint</h2>
-              <p style={{ margin: 0, color: '#64748b', fontWeight: 600, fontSize: 15 }}>Register a new customer complaint and assign technicians</p>
+              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>{editingComplaintId ? 'Edit Complaint' : 'New Complaint'}</h2>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontWeight: 600, fontSize: 15 }}>Register a new customer complaint and assign technicians</p>
             </div>
             <div style={{ display: 'inline-flex', gap: 10, width: isMobile ? '100%' : 'auto', flexWrap: 'wrap' }}>
-              <button type="button" onClick={cancelComplaintEditor} style={{ border: '1px solid var(--color-primary-soft)', background: '#fff', color: 'var(--color-primary)', borderRadius: 8, minHeight: 44, padding: '0 14px', fontWeight: 800, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 8 }}><List size={15} /> View All Complaints</button>
+              <button type="button" onClick={cancelComplaintEditor} style={{ border: '1px solid var(--color-primary-soft)', background: 'var(--surface-card)', color: 'var(--color-primary)', borderRadius: 8, minHeight: 44, padding: '0 14px', fontWeight: 800, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 8 }}><List size={15} /> View All Complaints</button>
               <button type="button" onClick={() => createComplaint(false)} style={{ border: '1px solid var(--color-primary)', background: 'var(--color-primary)', color: '#fff', borderRadius: 8, minHeight: 44, padding: '0 14px', fontWeight: 800, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 8 }}><Save size={15} /> Save Complaint</button>
             </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr', gap: 12, alignItems: 'start' }}>
             <div style={{ display: 'grid', gap: 12 }}>
-              <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 12 }}>
-                <h3 style={{ margin: 0, fontSize: 18, color: '#374151', fontWeight: 800 }}>Customer & Property</h3>
+              <div style={{ background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 18, color: 'var(--text-primary)', fontWeight: 800 }}>Customer & Property</h3>
                 <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
                   <div>
                     <p style={{ margin: '0 0 6px 0', fontSize: 12, color: '#6b7280', fontWeight: 800 }}>SELECT CUSTOMER *</p>
@@ -428,8 +389,8 @@ export default function ComplaintsDashboard() {
                 </div>
               </div>
 
-              <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 12 }}>
-                <h3 style={{ margin: 0, fontSize: 18, color: '#374151', fontWeight: 800 }}>Complaint Details</h3>
+              <div style={{ background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 18, color: 'var(--text-primary)', fontWeight: 800 }}>Complaint Details</h3>
                 <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
                   <div>
                     <p style={{ margin: '0 0 6px 0', fontSize: 12, color: '#6b7280', fontWeight: 800 }}>COMPLAINT TYPE</p>
@@ -482,9 +443,9 @@ export default function ComplaintsDashboard() {
             </div>
 
             <div style={{ display: 'grid', gap: 12 }}>
-              <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 10 }}>
-                <h3 style={{ margin: 0, fontSize: 18, color: '#374151', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8 }}><Users size={18} /> Assign Technicians</h3>
-                <p style={{ margin: 0, color: '#64748b', fontWeight: 600, fontSize: 14 }}>Select one or more technicians to handle this complaint</p>
+              <div style={{ background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 18, color: 'var(--text-primary)', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8 }}><Users size={18} /> Assign Technicians</h3>
+                <p style={{ margin: 0, color: 'var(--text-secondary)', fontWeight: 600, fontSize: 14 }}>Select one or more technicians to handle this complaint</p>
                 <input value={technicianSearch} onChange={(event) => setTechnicianSearch(event.target.value)} placeholder="Search technicians..." style={{ width: '100%', minHeight: 40, borderRadius: 8, border: '1px solid #d1d5db', padding: '0 10px', fontSize: 14 }} />
                 <div style={{ display: 'grid', gap: 8, maxHeight: 230, overflowY: 'auto' }}>
                   {filteredTechnicians.map((entry) => {
@@ -493,7 +454,7 @@ export default function ComplaintsDashboard() {
                       <label key={entry._id} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, display: 'grid', gridTemplateColumns: '26px 1fr', gap: 10, alignItems: 'center', cursor: 'pointer' }}>
                         <input type="checkbox" checked={checked} onChange={() => toggleTechnician(entry._id)} />
                         <div>
-                          <div style={{ fontSize: 16, fontWeight: 800, color: '#374151' }}>{formatEmployeeName(entry)}</div>
+                          <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>{formatEmployeeName(entry)}</div>
                           <div style={{ color: '#6b7280', fontWeight: 700 }}>{entry.mobile || '-'}</div>
                         </div>
                       </label>
@@ -501,14 +462,14 @@ export default function ComplaintsDashboard() {
                   })}
                 </div>
                 <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ color: '#64748b', fontWeight: 700 }}>Selected:</span>
-                  <span style={{ borderRadius: 999, background: 'var(--color-primary-soft)', color: 'var(--color-primary-dark)', padding: '4px 10px', fontWeight: 800 }}>{form.technicians.length} technicians</span>
+                  <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>Selected:</span>
+                  <span style={{ borderRadius: 999, background: 'var(--status-info-bg)', color: 'var(--status-info-text)', padding: '4px 10px', fontWeight: 800 }}>{form.technicians.length} technicians</span>
                 </div>
               </div>
 
-              <div style={{ background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 10 }}>
-                <h3 style={{ margin: 0, fontSize: 18, color: '#374151', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8 }}><AlertCircle size={18} /> Quick Actions</h3>
-                <button type="button" onClick={() => createComplaint(true)} style={{ minHeight: 42, borderRadius: 8, border: '1px solid var(--color-primary-soft)', background: '#fff', color: 'var(--color-primary)', fontWeight: 800, fontSize: 14, display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}><Save size={15} /> Save as Draft</button>
+              <div style={{ background: 'var(--surface-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: 14, display: 'grid', gap: 10 }}>
+                <h3 style={{ margin: 0, fontSize: 18, color: 'var(--text-primary)', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8 }}><AlertCircle size={18} /> Quick Actions</h3>
+                <button type="button" onClick={() => createComplaint(true)} style={{ minHeight: 42, borderRadius: 8, border: '1px solid var(--color-primary-soft)', background: 'var(--surface-card)', color: 'var(--color-primary)', fontWeight: 800, fontSize: 14, display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}><Save size={15} /> Save as Draft</button>
                 <button type="button" onClick={() => createComplaint(false)} style={{ minHeight: 42, borderRadius: 8, border: '1px solid var(--color-primary)', background: 'var(--color-primary)', color: '#fff', fontWeight: 800, fontSize: 14, display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8 }}><Send size={15} /> Save & Assign</button>
               </div>
             </div>
@@ -518,45 +479,45 @@ export default function ComplaintsDashboard() {
 
       {selectedComplaint ? (
         createPortal(<div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 50 }}>
-          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={{ width: 'min(720px, 100%)', background: '#fff', borderRadius: 16, border: '1px solid rgba(15,23,42,0.08)', boxShadow: '0 24px 80px rgba(15,23,42,0.22)', overflow: 'hidden' }}>
+          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={{ width: 'min(720px, 100%)', background: 'var(--surface-card)', borderRadius: 16, border: '1px solid rgba(15,23,42,0.08)', boxShadow: '0 24px 80px rgba(15,23,42,0.22)', overflow: 'hidden' }}>
             <div className="crm-modal-surface-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, padding: '16px 18px', borderBottom: '1px solid #e5e7eb' }}>
               <div>
-                <p style={{ margin: 0, fontSize: 14, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Complaint Actions</p>
-                <h3 style={{ margin: '4px 0 0', fontSize: 22, fontWeight: 800, color: '#0f172a' }}>{selectedComplaint.ticketNumber || 'Complaint'}</h3>
+                <p style={{ margin: 0, fontSize: 14, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Complaint Actions</p>
+                <h3 style={{ margin: '4px 0 0', fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedComplaint.ticketNumber || 'Complaint'}</h3>
               </div>
-              <CRMModalCloseButton type="button" onClick={closeComplaintActions} style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 10, minHeight: 36, padding: '0 12px', fontWeight: 800, cursor: 'pointer' }} />
+              <CRMModalCloseButton type="button" onClick={closeComplaintActions} style={{ border: '1px solid #d1d5db', background: 'var(--surface-card)', borderRadius: 10, minHeight: 36, padding: '0 12px', fontWeight: 800, cursor: 'pointer' }} />
             </div>
             <div className="crm-modal-surface-body" style={{ padding: 18, display: 'grid', gap: 12 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: '#f8fafc' }}>
-                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Customer</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedComplaint.customerName || '-'}</p>
+                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: 'var(--surface-muted)' }}>
+                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Customer</p>
+                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedComplaint.customerName || '-'}</p>
                 </div>
-                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: '#f8fafc' }}>
-                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Mobile</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedComplaint.mobileNumber || '-'}</p>
+                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: 'var(--surface-muted)' }}>
+                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Mobile</p>
+                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedComplaint.mobileNumber || '-'}</p>
                 </div>
-                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: '#f8fafc' }}>
-                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Status</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedComplaint.status || '-'}</p>
+                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: 'var(--surface-muted)' }}>
+                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Status</p>
+                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedComplaint.status || '-'}</p>
                 </div>
-                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: '#f8fafc' }}>
-                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Priority</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedComplaint.priority || '-'}</p>
+                <div style={{ padding: 12, border: '1px solid #e5e7eb', borderRadius: 12, background: 'var(--surface-muted)' }}>
+                  <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Priority</p>
+                  <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{selectedComplaint.priority || '-'}</p>
                 </div>
               </div>
               <div style={{ display: 'grid', gap: 8 }}>
-                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Subject</p>
-                <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, color: '#0f172a', fontWeight: 600 }}>{selectedComplaint.subject || '-'}</div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Subject</p>
+                <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, color: 'var(--text-primary)', fontWeight: 600 }}>{selectedComplaint.subject || '-'}</div>
               </div>
               <div style={{ display: 'grid', gap: 8 }}>
-                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Description</p>
-                <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, color: '#0f172a', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{selectedComplaint.description || '-'}</div>
+                <p style={{ margin: 0, fontSize: 11, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Description</p>
+                <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, color: 'var(--text-primary)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{selectedComplaint.description || '-'}</div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
                 <button type="button" onClick={() => openComplaintWhatsappComposer(selectedComplaint)} style={{ minHeight: 40, borderRadius: 10, border: '1px solid var(--brand-border-color)', background: 'var(--color-primary-light)', color: 'var(--brand-ink)', padding: '0 14px', fontWeight: 800, cursor: 'pointer' }}>Send WhatsApp</button>
                 <button type="button" onClick={() => startEditingComplaint(selectedComplaint)} style={{ minHeight: 40, borderRadius: 10, border: '1px solid var(--color-primary)', background: 'var(--color-primary)', color: '#fff', padding: '0 14px', fontWeight: 800, cursor: 'pointer' }}>Edit Complaint</button>
-                <button type="button" onClick={closeComplaintActions} style={{ minHeight: 40, borderRadius: 10, border: '1px solid #d1d5db', background: '#fff', color: '#334155', padding: '0 14px', fontWeight: 800, cursor: 'pointer' }}>Done</button>
+                <button type="button" onClick={closeComplaintActions} style={{ minHeight: 40, borderRadius: 10, border: '1px solid #d1d5db', background: 'var(--surface-card)', color: 'var(--text-primary)', padding: '0 14px', fontWeight: 800, cursor: 'pointer' }}>Done</button>
               </div>
             </div>
           </div>

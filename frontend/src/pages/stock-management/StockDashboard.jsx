@@ -1,3 +1,4 @@
+import '../../styles/inventoryPresentation.css';
 import '../../styles/glassContent.css';
 import GlassChartCard, { GlassChartTooltip } from '../../components/ui/GlassChartCard';
 import React, { useEffect, useState } from 'react';
@@ -18,7 +19,6 @@ import {
 import AppButton from '../../components/ui/AppButton';
 import DashboardStatCard from '../../components/ui/DashboardStatCard';
 import EmptyState from '../../components/ui/EmptyState';
-import LoadingSpinner from '../../components/ui/LoadingSpinner';
 import PageHeader from '../../components/ui/PageHeader';
 import AppCard from '../../components/ui/AppCard';
 import { SummaryCardGrid, LoadingState, ErrorState } from '../../components/ui/PortalPrimitives';
@@ -92,7 +92,7 @@ export default function StockDashboard() {
   const isHealthyStock = (value) => Number(value || 0) > 0;
 
   return (
-    <div className="crm-page crm-section stock-management-page glass-content glass-refined" style={{ display: 'grid', gap: 16 }}>
+    <div className="crm-page crm-section stock-management-page inventory-presentation glass-content glass-refined" style={{ display: 'grid', gap: 16 }}>
       <PageHeader
         variant="glass"
         kind="stock"

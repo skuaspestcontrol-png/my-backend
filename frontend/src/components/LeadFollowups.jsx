@@ -1,3 +1,4 @@
+import { salesStatusTone } from '../utils/salesStatusTone';
 import { formatPortalDate } from '../utils/portalDateTime';
 import StatusBadge from './ui/StatusBadge';
 import '../styles/glassContent.css';
@@ -31,7 +32,6 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const ALL_VALUE = '__all__';
 const FOLLOWUP_PAGE_SIZE = 20;
 const FOLLOWUP_COLUMN_WIDTHS_KEY = 'lead_followups_column_widths';
-const LEAD_FOLLOWUPS_CACHE_KEY = 'lead_followups_cache_v1';
 const LEAD_FOLLOWUPS_SORT_STORAGE_KEY = 'lead_followups_sort_state_v1';
 
 const defaultColumnWidths = {
@@ -134,32 +134,10 @@ const getUrgency = (lead, today) => {
 };
 const isDoneLead = (lead) => ['booked', 'converted'].includes(normalizeStatus(lead.status || lead.leadStatus));
 
-const readLeadFollowupsCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(LEAD_FOLLOWUPS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeLeadFollowupsCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readLeadFollowupsCache() || {};
-    window.sessionStorage.setItem(LEAD_FOLLOWUPS_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
-
 export default function LeadFollowups() {
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const navigate = useNavigate();
-  const [cachedDashboard] = useState(() => readLeadFollowupsCache());
-  const [leads, setLeads] = useState(() => Array.isArray(cachedDashboard?.leads) ? cachedDashboard.leads : []);
+  const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('overdue');
   const [draftFilters, setDraftFilters] = useState({ fromDate: '', toDate: '', assignedTo: ALL_VALUE, urgency: ALL_VALUE });
@@ -208,10 +186,9 @@ export default function LeadFollowups() {
         const res = await axios.get(`${API_BASE_URL}/api/leads`);
         const nextLeads = Array.isArray(res.data) ? res.data : [];
         setLeads(nextLeads);
-        mergeLeadFollowupsCache({ leads: nextLeads });
       } catch (error) {
         console.error('Failed to load lead follow-ups', error);
-        if (!options.silent && !cachedDashboard) setLeads([]);
+        if (!options.silent) setLeads([]);
       } finally {
         if (!options.silent) setLoading(false);
       }
@@ -225,8 +202,8 @@ export default function LeadFollowups() {
   };
 
   useEffect(() => {
-    loadLeads({ silent: Boolean(cachedDashboard) });
-  }, [cachedDashboard]);
+    loadLeads({});
+  }, []);
 
   useAutoRefresh(() => loadLeads({ silent: true }));
 
@@ -413,24 +390,26 @@ export default function LeadFollowups() {
   ];
 
   return (
-    <div className="lead-followups-page glass-content glass-sales-content glass-refined" style={shell.page}>
+    <div className="lead-followups-page sales-customer-page glass-content glass-sales-content glass-refined" style={shell.page}>
       <div className="portal-page-toolbar glass-header" data-page-toolbar="true" style={shell.header}>
         <div>
           <PageHeaderTitle title="Lead Follow-ups" subtitle="Track and manage all your lead follow-up activities" icon={GlassIcons.PhoneCall} />
         </div>
       </div>
 
-      <div className="glass-summary-grid" style={statGridStyle}>
+      <SummaryCardGrid className="glass-summary-grid" style={statGridStyle}>
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
             <DashboardStatCard key={stat.label} variant="glass" title={stat.label} value={stat.value} icon={<Icon size={22} />} tone={stat.color} />
           );
         })}
-      </div>
+      </SummaryCardGrid>
 
-      {!isMobile ? (
-        <div className="glass-surface glass-filter-panel glass-filter-grid" style={filterStyle}>
+      {isMobile ? <button type="button" className="sales-filter-toggle" aria-expanded={filtersExpanded}
+        aria-controls="lead-followup-filters" onClick={() => setFiltersExpanded(value => !value)}>Follow-up filters</button> : null}
+      <div id="lead-followup-filters" hidden={isMobile && !filtersExpanded}
+        className="glass-surface glass-filter-panel glass-filter-grid sales-data-filters" style={filterStyle}>
           <div>
             <label htmlFor="followup-fromDate" style={shell.label}>From Date</label>
             <input id="followup-fromDate" type="date" style={shell.input} value={draftFilters.fromDate} onChange={(event) => setDraftFilters((prev) => ({ ...prev, fromDate: event.target.value }))} />
@@ -470,7 +449,7 @@ export default function LeadFollowups() {
             <X size={18} />
           </button>
         </div>
-      ) : null}
+
 
       <TabBar revealFocusedTab style={shell.tabs}>
         {tabs.map((tab) => {
@@ -523,7 +502,7 @@ export default function LeadFollowups() {
                       <span className="glass-record-meta">{getLeadMobile(lead) || '-'}</span>
                     </div>
                   </td>
-                  <td style={shell.td} data-label="Status"><StatusBadge status={lead.status || lead.leadStatus || 'info'}>{lead.status || lead.leadStatus || '-'}</StatusBadge></td>
+                  <td style={shell.td} data-label="Status"><StatusBadge status={salesStatusTone(lead.status || lead.leadStatus)}>{lead.status || lead.leadStatus || '-'}</StatusBadge></td>
                   <td style={shell.td} data-label="Urgency">{lead.urgency}</td>
                   <td style={shell.td} data-label="Assigned To">{lead.assignedToDisplay}</td>
                   <td style={shell.td} data-label="Last Follow-up">{formatDate(lead.lastFollowupDate || lead.lastFollowUpDate)}</td>

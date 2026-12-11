@@ -140,3 +140,26 @@ html[data-theme][data-branding] body .settings-page.settings-glass .settings-gen
 html[data-theme][data-branding] body .settings-page.settings-glass button[data-settings-swatch] svg { color: var(--settings-swatch-ink) !important; stroke: currentColor !important; }
 .settings-glass .settings-card-icon svg { color: var(--ui-link) !important; }
 .settings-glass .settings-table-scroll:focus-visible { outline: 2px solid var(--ui-link); outline-offset: 3px; }
+
+html[data-theme][data-branding] body .settings-page.settings-glass .settings-save-bar .settings-save-status {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  html[data-theme][data-branding] body .settings-page.settings-glass .settings-save-bar button,
+  html[data-theme][data-branding] body .settings-page.settings-glass .settings-general-content button[data-settings-swatch] {
+    min-block-size: var(--portal-touch-target) !important;
+    min-inline-size: var(--portal-touch-target) !important;
+  }
+
+}
+
+html[data-theme][data-branding] body .settings-page.settings-glass .settings-page-header .crm-page-header-copy h1 {
+  color: #fff !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+html[data-theme][data-branding] body .settings-page.settings-glass .settings-page-header .crm-page-header-copy p {
+  color: #e1eaff !important;
+  -webkit-text-fill-color: currentColor !important;
+}

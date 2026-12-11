@@ -1,3 +1,9 @@
+import AppButton from './ui/AppButton';
+import AppInput from './ui/AppInput';
+import AppSelect from './ui/AppSelect';
+import { CRMFormActions } from './ui/CRMForm';
+import { FormField, ResponsiveFormGrid, TabBar, TableViewport } from './ui/PortalPrimitives';
+import { readPortalHandoff } from '../utils/portalHandoff';
 import { formatRupees, formatRupeeAmount } from '../utils/currencyDisplay';
 import '../styles/glassContent.css';
 import * as GlassIcons from 'lucide-react';
@@ -11,8 +17,6 @@ import { normalizeIndianMobileNumber } from '../utils/phone';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const QUOTATION_RECOMMENDATION_DEFAULT_KEY = 'quotation_default_recommendation';
-const CREATE_QUOTE_CACHE_KEY = 'create_quote_dependencies_cache_v1';
-const CREATE_QUOTE_EDIT_CACHE_PREFIX = 'create_quote_edit_cache_v1:';
 
 const tabs = ['Customer Details', 'Quotation Details', 'Services', 'Recommendation Table', 'Pricing', 'Terms & Preview'];
 
@@ -111,94 +115,23 @@ const isCheckedFlag = (value) => {
   return Boolean(value);
 };
 
-const readCreateQuoteCache = () => {
-  try {
-    const raw = window.sessionStorage.getItem(CREATE_QUOTE_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      leadRows: Array.isArray(parsed.leadRows) ? parsed.leadRows : [],
-      customerRows: Array.isArray(parsed.customerRows) ? parsed.customerRows : [],
-      employeeRows: Array.isArray(parsed.employeeRows) ? parsed.employeeRows : [],
-      serviceCatalog: Array.isArray(parsed.serviceCatalog) ? parsed.serviceCatalog : [],
-      levels: Array.isArray(parsed.levels) ? parsed.levels : [],
-      prefixSettings: parsed.prefixSettings || {},
-      commonParagraphs: parsed.commonParagraphs || {}
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeCreateQuoteCache = (next = {}) => {
-  try {
-    window.sessionStorage.setItem(CREATE_QUOTE_CACHE_KEY, JSON.stringify({
-      leadRows: Array.isArray(next.leadRows) ? next.leadRows : [],
-      customerRows: Array.isArray(next.customerRows) ? next.customerRows : [],
-      employeeRows: Array.isArray(next.employeeRows) ? next.employeeRows : [],
-      serviceCatalog: Array.isArray(next.serviceCatalog) ? next.serviceCatalog : [],
-      levels: Array.isArray(next.levels) ? next.levels : [],
-      prefixSettings: next.prefixSettings || {},
-      commonParagraphs: next.commonParagraphs || {},
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage failures.
-  }
-};
-
-const readCreateQuoteEditCache = (editId) => {
-  try {
-    const raw = window.sessionStorage.getItem(`${CREATE_QUOTE_EDIT_CACHE_PREFIX}${editId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      form: parsed.form || null,
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      savedId: parsed.savedId || null,
-      status: String(parsed.status || '')
-    };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeCreateQuoteEditCache = (editId, next = {}) => {
-  if (!editId) return;
-  try {
-    window.sessionStorage.setItem(`${CREATE_QUOTE_EDIT_CACHE_PREFIX}${editId}`, JSON.stringify({
-      form: next.form || null,
-      items: Array.isArray(next.items) ? next.items : [],
-      savedId: next.savedId || null,
-      status: String(next.status || ''),
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore sessionStorage failures.
-  }
-};
-
 export default function CreateQuote() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('id') || '';
   const isEditMode = Boolean(editId);
-  const leadPrefill = location.state?.lead || null;
-  const [cachedDependencies] = useState(() => readCreateQuoteCache());
-  const [cachedEditQuote] = useState(() => (isEditMode ? readCreateQuoteEditCache(editId) : null));
+  const leadPrefill = readPortalHandoff(location.state)?.lead || null;
   const [active, setActive] = useState(0);
-  const [leadRows, setLeadRows] = useState(() => cachedDependencies?.leadRows || []);
-  const [customerRows, setCustomerRows] = useState(() => cachedDependencies?.customerRows || []);
-  const [employeeRows, setEmployeeRows] = useState(() => cachedDependencies?.employeeRows || []);
-  const [serviceCatalog, setServiceCatalog] = useState(() => cachedDependencies?.serviceCatalog || []);
-  const [levels, setLevels] = useState(() => cachedDependencies?.levels || []);
-  const [prefixSettings, setPrefixSettings] = useState(() => cachedDependencies?.prefixSettings || {});
-  const [commonParagraphs, setCommonParagraphs] = useState(() => cachedDependencies?.commonParagraphs || {});
+  const [leadRows, setLeadRows] = useState([]);
+  const [customerRows, setCustomerRows] = useState([]);
+  const [employeeRows, setEmployeeRows] = useState([]);
+  const [serviceCatalog, setServiceCatalog] = useState([]);
+  const [levels, setLevels] = useState([]);
+  const [prefixSettings, setPrefixSettings] = useState({});
+  const [commonParagraphs, setCommonParagraphs] = useState({});
   const [premiseRows, setPremiseRows] = useState([]);
   const [status, setStatus] = useState('');
-  const [savedId, setSavedId] = useState(() => (isEditMode ? cachedEditQuote?.savedId || null : null));
+  const [savedId, setSavedId] = useState(null);
   const [recommendationDefault, setRecommendationDefault] = useState(getStoredRecommendationDefault);
   const [termsEditable, setTermsEditable] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1024 : window.innerWidth));
@@ -245,16 +178,6 @@ export default function CreateQuote() {
   });
 
   const [items, setItems] = useState([makeItem()]);
-
-  useEffect(() => {
-    if (!isEditMode || !cachedEditQuote?.form) return;
-    setForm((prev) => ({
-      ...prev,
-      ...cachedEditQuote.form
-    }));
-    setItems(cachedEditQuote.items.length ? cachedEditQuote.items : [makeItem()]);
-    setStatus(cachedEditQuote.status || '');
-  }, [cachedEditQuote, isEditMode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -327,15 +250,6 @@ export default function CreateQuote() {
           setLevels(nextLevels);
           setPrefixSettings(nextPrefixSettings);
           setCommonParagraphs(nextCommonParagraphs);
-          writeCreateQuoteCache({
-            leadRows: nextLeadRows,
-            customerRows: nextCustomerRows,
-            employeeRows: nextEmployeeRows,
-            serviceCatalog: nextServiceCatalog,
-            levels: nextLevels,
-            prefixSettings: nextPrefixSettings,
-            commonParagraphs: nextCommonParagraphs
-          });
           setForm((p) => ({
             ...p,
             prepared_by: p.prepared_by || templateRes.data?.default_sales_person || '',
@@ -386,12 +300,6 @@ export default function CreateQuote() {
           setForm(nextForm);
           setItems(nextItems);
           setStatus('Quotation loaded');
-          writeCreateQuoteEditCache(editId, {
-            form: nextForm,
-            items: nextItems,
-            savedId: data.id || Number(editId),
-            status: 'Quotation loaded'
-          });
         } catch (error) {
           if (mounted) {
             setStatus(error?.response?.data?.error || 'Failed to load quotation');
@@ -400,21 +308,17 @@ export default function CreateQuote() {
         }
       })();
       quoteLoadRef.current = request;
-      request.finally(() => {
-        if (quoteLoadRef.current === request) {
-          quoteLoadRef.current = null;
-        }
-      });
+      const release = () => {
+        if (quoteLoadRef.current === request) quoteLoadRef.current = null;
+      };
+      request.then(release, release);
       return request;
     };
-    if (cachedEditQuote?.form) {
-      return undefined;
-    }
     loadQuotation().catch(() => {});
     return () => {
       mounted = false;
     };
-  }, [cachedEditQuote, editId, isEditMode]);
+  }, [editId, isEditMode]);
 
   const updateItem = (idx, patch) => {
     setItems((prev) => {
@@ -661,16 +565,6 @@ export default function CreateQuote() {
       }));
       if (Array.isArray(res.data?.items) && res.data.items.length) setItems(res.data.items);
       setStatus(`Quotation ${isEditMode ? 'updated' : 'saved'}${res.data?.quotation_number ? `: ${res.data.quotation_number}` : ''}`);
-      writeCreateQuoteEditCache(editId || String(returnedId || ''), {
-        form: {
-          ...form,
-          ...res.data,
-          quotation_date: res.data?.quotation_date ? String(res.data.quotation_date).slice(0, 10) : form.quotation_date
-        },
-        items: Array.isArray(res.data?.items) && res.data.items.length ? res.data.items : items,
-        savedId: returnedId,
-        status: `Quotation ${isEditMode ? 'updated' : 'saved'}`
-      });
     } catch (error) {
       setStatus(error?.response?.data?.error || 'Failed to save quotation');
     }
@@ -711,45 +605,50 @@ export default function CreateQuote() {
   const serviceAmountGridStyle = { display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(6, 1fr)', gap: 8 };
   const pricingGridStyle = { display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: 10 };
   const footerActionsStyle = { display: 'flex', gap: 8, flexWrap: 'wrap', width: isMobile ? '100%' : 'auto' };
-  const footerButtonStyle = isMobile ? { minWidth: '100%' } : {};
+  const footerButtonStyle = { minHeight: 'var(--portal-touch-target, 44px)', ...(isMobile ? { minWidth: '100%' } : {}) };
   const termsTextAreaStyle = {
     ...input,
     minHeight: 70,
     padding: '10px 12px',
     lineHeight: 1.45,
-    background: termsEditable ? '#fff' : '#f8fafc',
-    color: termsEditable ? 'var(--text)' : '#1f2937',
+    background: termsEditable ? 'var(--input-bg)' : 'var(--ui-elevated)',
+    color: 'var(--input-text)',
     cursor: termsEditable ? 'text' : 'default',
     resize: termsEditable ? 'vertical' : 'none'
   };
   const isLeadSource = form.source_type === 'Lead';
   const isCustomerSource = form.source_type === 'Customer';
-  const inactiveLookupStyle = { ...input, background: '#f8fafc', color: '#94a3b8', cursor: 'not-allowed' };
+  const inactiveLookupStyle = { ...input, background: 'var(--ui-elevated)', color: 'var(--ui-muted)', cursor: 'not-allowed' };
 
   return (
-    <section className="create-quotation-page glass-content glass-sales-content" style={pageStyle}>
+    <section className="create-quotation-page sales-customer-page portal-foundation glass-content glass-sales-content" style={pageStyle}>
       <div className="portal-page-toolbar glass-header" style={headerStyle}>
         <PageHeaderTitle title={isEditMode ? 'Edit Quotation' : 'Create Quotation'} subtitle="Prepare customer, service, pricing and proposal details." icon={GlassIcons.FileText} />
-        <div style={{ fontWeight: 800, color: 'var(--sky-deep)' }}>Preview Number: {form.quotation_number || quotationPreview}</div>
+        <div style={{ fontWeight: 800, color: 'var(--status-info-text)' }}>Preview Number: {form.quotation_number || quotationPreview}</div>
       </div>
 
-      <div className="glass-tabs" style={tabsStyle}>
+      <TabBar style={tabsStyle} revealFocusedTab role="group" aria-label="Quotation sections">
         {tabs.map((tab, idx) => (
           <button key={tab} type="button" aria-pressed={active === idx} onClick={() => setActive(idx)} style={tabStyle(idx)}>{tab}</button>
         ))}
-      </div>
+      </TabBar>
 
       <div className="glass-surface glass-editor-panel" style={panel}>
         {active === 0 && (
           <>
             <div style={customerGridStyle}>
-              <div><p style={label}>Source</p><select style={input} value={form.source_type} onChange={(e) => handleSourceTypeChange(e.target.value)}><option>Manual</option><option>Lead</option><option>Customer</option></select></div>
-              <div><p style={label}>Search Lead</p><select style={isLeadSource ? input : inactiveLookupStyle} value={isLeadSource ? form.lead_id : ''} disabled={!isLeadSource} onChange={(e) => selectLead(e.target.value)}><option value="">Select lead</option>{leadRows.map((l) => <option key={l._id || l.id} value={l._id || l.id}>{l.customerName || l.mobileNumber || l._id}</option>)}</select></div>
-              <div><p style={label}>Search Customer</p><select style={isCustomerSource ? input : inactiveLookupStyle} value={isCustomerSource ? form.customer_id : ''} disabled={!isCustomerSource} onChange={(e) => selectCustomer(e.target.value)}><option value="">Select customer</option>{customerRows.map((c) => <option key={c._id || c.id} value={c._id || c.id}>{c.customerName || c.name || c.mobileNumber}</option>)}</select></div>
+              <FormField label="Source" labelStyle={label}>
+                <select style={input} value={form.source_type} onChange={(e) => handleSourceTypeChange(e.target.value)}><option>Manual</option><option>Lead</option><option>Customer</option></select>
+              </FormField>
+              <FormField label="Search Lead" labelStyle={label}>
+                <select style={isLeadSource ? input : inactiveLookupStyle} value={isLeadSource ? form.lead_id : ''} disabled={!isLeadSource} onChange={(e) => selectLead(e.target.value)}><option value="">Select lead</option>{leadRows.map((l) => <option key={l._id || l.id} value={l._id || l.id}>{l.customerName || l.mobileNumber || l._id}</option>)}</select>
+              </FormField>
+              <FormField label="Search Customer" labelStyle={label}>
+                <select style={isCustomerSource ? input : inactiveLookupStyle} value={isCustomerSource ? form.customer_id : ''} disabled={!isCustomerSource} onChange={(e) => selectCustomer(e.target.value)}><option value="">Select customer</option>{customerRows.map((c) => <option key={c._id || c.id} value={c._id || c.id}>{c.customerName || c.name || c.mobileNumber}</option>)}</select>
+              </FormField>
             </div>
             {premiseRows.length > 0 ? (
-              <div style={{ marginTop: 10 }}>
-                <p style={label}>Premise / Address</p>
+              <FormField label="Premise / Address" labelStyle={label} style={{ marginTop: 10 }}>
                 <select style={input} value={form.customer_premise_id} onChange={(e) => applyPremise(premiseRows.find((row) => String(row.premiseId || row.premise_id || '') === e.target.value))}>
                   {premiseRows.map((premise) => (
                     <option key={premise.premiseId || premise.premise_id} value={premise.premiseId || premise.premise_id}>
@@ -757,46 +656,55 @@ export default function CreateQuote() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </FormField>
             ) : null}
             <div style={customerGridStyle}>
               {['customer_name','company_name'].map((key) => (
-                <div key={key}><p style={{ ...label, textTransform: 'capitalize' }}>{key.replaceAll('_', ' ')}</p><input style={input} value={form[key] || ''} onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.value }))} /></div>
+                <FormField key={key} label={key.replaceAll('_', ' ')} labelStyle={{ ...label, textTransform: 'capitalize' }}>
+                  <input style={input} value={form[key] || ''} onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.value }))} />
+                </FormField>
               ))}
             </div>
             <div style={addressGridStyle}>
-              <div>
-                <p style={label}>Address</p>
+              <FormField label="Address" labelStyle={label}>
                 <textarea
                   style={{ ...input, minHeight: isMobile ? 74 : 112, paddingTop: 10, resize: 'vertical' }}
                   value={form.address || ''}
                   onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
                 />
-              </div>
+              </FormField>
               <div style={cityPinGridStyle}>
-                <div><p style={label}>City</p><input style={input} value={form.premise_city || ''} onChange={(e) => setForm((p) => ({ ...p, premise_city: e.target.value }))} /></div>
-                <div><p style={label}>Pincode</p><input style={input} value={form.premise_pincode || ''} onChange={(e) => setForm((p) => ({ ...p, premise_pincode: e.target.value }))} /></div>
+                <FormField label="City" labelStyle={label}>
+                  <input style={input} value={form.premise_city || ''} onChange={(e) => setForm((p) => ({ ...p, premise_city: e.target.value }))} />
+                </FormField>
+                <FormField label="Pincode" labelStyle={label}>
+                  <input style={input} value={form.premise_pincode || ''} onChange={(e) => setForm((p) => ({ ...p, premise_pincode: e.target.value }))} />
+                </FormField>
               </div>
             </div>
             <div style={customerGridStyle}>
               {['phone','email','gstNumber'].map((key) => (
-                <div key={key}><p style={{ ...label, textTransform: 'capitalize' }}>{key}</p><input style={input} value={form[key] || ''} inputMode={key === 'phone' ? 'numeric' : undefined} onChange={(e) => setForm((p) => ({ ...p, [key]: key === 'phone' ? normalizeIndianMobileNumber(e.target.value) : e.target.value }))} /></div>
+                <FormField key={key} label={key} labelStyle={{ ...label, textTransform: 'capitalize' }}>
+                  <input style={input} value={form[key] || ''} inputMode={key === 'phone' ? 'numeric' : undefined} onChange={(e) => setForm((p) => ({ ...p, [key]: key === 'phone' ? normalizeIndianMobileNumber(e.target.value) : e.target.value }))} />
+                </FormField>
               ))}
             </div>
           </>
         )}
 
         {active === 1 && (
-          <div style={quoteGridStyle}>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Quotation Date</p><input type="date" style={input} value={form.quotation_date || ''} onChange={(e) => setForm((p) => ({ ...p, quotation_date: e.target.value }))} /></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Quotation Number</p><input style={input} value={form.quotation_number || ''} placeholder={quotationPreview} onChange={(e) => setForm((p) => ({ ...p, quotation_number: e.target.value }))} /></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Validity Days</p><input type="number" style={input} value={form.validity_days || 15} onChange={(e) => setForm((p) => ({ ...p, validity_days: Number(e.target.value) || 1 }))} /></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Rate Type</p><select style={input} value={form.rate_type || 'With GST'} onChange={(e) => setForm((p) => ({ ...p, rate_type: e.target.value }))}><option>With GST</option><option>Without GST</option></select></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Sales Person</p><select style={input} value={form.sales_person_employee_id || ''} onChange={(e) => selectSalesPerson(e.target.value)}><option value="">Select sales person</option>{salesPersonRows.map((employee) => <option key={employee._id || employee.id || employee.empCode || employeeName(employee)} value={employee._id || employee.id || employee.external_id || ''}>{employeeName(employee) || employee.mobile || employee.empCode}</option>)}</select></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Sales Person Name</p><input style={input} value={form.sales_person || ''} onChange={(e) => setForm((p) => ({ ...p, sales_person: e.target.value }))} /></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Designation</p><input style={input} value={form.designation || ''} onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))} /></div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Mobile</p><input style={input} inputMode="numeric" value={form.mobile || ''} onChange={(e) => setForm((p) => ({ ...p, mobile: normalizeIndianMobileNumber(e.target.value) }))} /></div>
-          </div>
+          <ResponsiveFormGrid style={quoteGridStyle}>
+            <FormField label="Quotation Date" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+              <input type="date" className="crm-input" style={input} value={form.quotation_date || ''} onChange={(e) => setForm((p) => ({ ...p, quotation_date: e.target.value }))} />
+            </FormField>
+            <AppInput label="Quotation Number" value={form.quotation_number || ''} placeholder={quotationPreview} onChange={(e) => setForm((p) => ({ ...p, quotation_number: e.target.value }))} />
+            <AppInput label="Validity Days" type="number" value={form.validity_days || 15} onChange={(e) => setForm((p) => ({ ...p, validity_days: Number(e.target.value) || 1 }))} />
+            <AppSelect label="Rate Type" value={form.rate_type || 'With GST'} onChange={(e) => setForm((p) => ({ ...p, rate_type: e.target.value }))}><option>With GST</option><option>Without GST</option></AppSelect>
+            <AppSelect label="Sales Person" value={form.sales_person_employee_id || ''} onChange={(e) => selectSalesPerson(e.target.value)}><option value="">Select sales person</option>{salesPersonRows.map((employee) => <option key={employee._id || employee.id || employee.empCode || employeeName(employee)} value={employee._id || employee.id || employee.external_id || ''}>{employeeName(employee) || employee.mobile || employee.empCode}</option>)}</AppSelect>
+            <AppInput label="Sales Person Name" value={form.sales_person || ''} onChange={(e) => setForm((p) => ({ ...p, sales_person: e.target.value }))} />
+            <AppInput label="Designation" value={form.designation || ''} onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))} />
+            <AppInput label="Mobile" inputMode="numeric" value={form.mobile || ''} onChange={(e) => setForm((p) => ({ ...p, mobile: normalizeIndianMobileNumber(e.target.value) }))} />
+          </ResponsiveFormGrid>
         )}
 
         {active === 2 && (
@@ -805,30 +713,56 @@ export default function CreateQuote() {
               <div key={`item-${idx}`} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 10, display: 'grid', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><p style={{ margin: 0, fontWeight: 800 }}>Service #{idx + 1}</p>{items.length > 1 ? <button type="button" style={{ ...btnDanger, minHeight: 32, padding: '0 10px' }} onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}>Remove</button> : null}</div>
                 <div style={serviceTopGridStyle}>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Service Name</p><select style={input} value={item.service_template_id || ''} onChange={(e) => selectServiceTemplate(idx, e.target.value)}><option value="">Select item</option>{serviceCatalog.map((entry) => <option key={entry._id} value={entry._id}>{getItemServiceName(entry) || entry._id}</option>)}</select></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Service Title</p><input style={input} value={item.service_title || ''} onChange={(e) => updateItem(idx, { service_title: e.target.value })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Pest Name</p><input style={input} value={item.pest_name || ''} onChange={(e) => updateItem(idx, { pest_name: e.target.value })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Frequency</p><input style={input} value={item.frequency || ''} onChange={(e) => updateItem(idx, { frequency: e.target.value })} /></div>
+                  <FormField label="Service Name" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <select style={input} value={item.service_template_id || ''} onChange={(e) => selectServiceTemplate(idx, e.target.value)}><option value="">Select item</option>{serviceCatalog.map((entry) => <option key={entry._id} value={entry._id}>{getItemServiceName(entry) || entry._id}</option>)}</select>
+                  </FormField>
+                  <FormField label="Service Title" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input style={input} value={item.service_title || ''} onChange={(e) => updateItem(idx, { service_title: e.target.value })} />
+                  </FormField>
+                  <FormField label="Pest Name" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input style={input} value={item.pest_name || ''} onChange={(e) => updateItem(idx, { pest_name: e.target.value })} />
+                  </FormField>
+                  <FormField label="Frequency" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input style={input} value={item.frequency || ''} onChange={(e) => updateItem(idx, { frequency: e.target.value })} />
+                  </FormField>
                 </div>
 
                 <div style={serviceTextGridStyle}>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>About Pest</p><textarea style={{ ...input, minHeight: 64 }} value={item.about_pest || ''} onChange={(e) => updateItem(idx, { about_pest: e.target.value })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>What We Do</p><textarea style={{ ...input, minHeight: 64 }} value={item.what_we_do || ''} onChange={(e) => updateItem(idx, { what_we_do: e.target.value })} /></div>
+                  <FormField label="About Pest" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <textarea style={{ ...input, minHeight: 64 }} value={item.about_pest || ''} onChange={(e) => updateItem(idx, { about_pest: e.target.value })} />
+                  </FormField>
+                  <FormField label="What We Do" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <textarea style={{ ...input, minHeight: 64 }} value={item.what_we_do || ''} onChange={(e) => updateItem(idx, { what_we_do: e.target.value })} />
+                  </FormField>
                 </div>
 
                 <div style={serviceAmountGridStyle}>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Infestation Level</p><select style={input} value={item.infestation_level || ''} onChange={(e) => {
+                  <FormField label="Infestation Level" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <select style={input} value={item.infestation_level || ''} onChange={(e) => {
                     const l = levels.find((r) => String(r.level_name || '') === String(e.target.value));
                     updateItem(idx, { infestation_level: e.target.value, infestation_image_url: l?.image_url || '' });
-                  }}><option value="">Select</option>{levels.map((l) => <option key={l.id} value={l.level_name}>{l.level_name}</option>)}</select></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Area Covered</p><input style={input} value={item.area_covered || ''} onChange={(e) => updateItem(idx, { area_covered: e.target.value })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Qty</p><input type="number" style={input} value={item.quantity || 1} onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) || 0 })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Rate Without GST</p><input type="number" style={input} value={item.rate_without_gst || 0} onChange={(e) => updateItem(idx, { rate_without_gst: Number(e.target.value) || 0 })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>GST %</p><input type="number" style={input} value={item.gst_percentage || 0} onChange={(e) => updateItem(idx, { gst_percentage: Number(e.target.value) || 0 })} /></div>
-                  <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Total Amount</p><input style={input} readOnly value={money(item.total_amount || 0)} /></div>
+                  }}><option value="">Select</option>{levels.map((l) => <option key={l.id} value={l.level_name}>{l.level_name}</option>)}</select>
+                  </FormField>
+                  <FormField label="Area Covered" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input style={input} value={item.area_covered || ''} onChange={(e) => updateItem(idx, { area_covered: e.target.value })} />
+                  </FormField>
+                  <FormField label="Qty" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input type="number" style={input} value={item.quantity || 1} onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) || 0 })} />
+                  </FormField>
+                  <FormField label="Rate Without GST" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input type="number" style={input} value={item.rate_without_gst || 0} onChange={(e) => updateItem(idx, { rate_without_gst: Number(e.target.value) || 0 })} />
+                  </FormField>
+                  <FormField label="GST %" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input type="number" style={input} value={item.gst_percentage || 0} onChange={(e) => updateItem(idx, { gst_percentage: Number(e.target.value) || 0 })} />
+                  </FormField>
+                  <FormField label="Total Amount" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                    <input style={input} readOnly value={money(item.total_amount || 0)} />
+                  </FormField>
                 </div>
 
-                <div><p style={{ margin: '0 0 5px', fontWeight: 700 }}>Recommendation</p><textarea style={{ ...input, minHeight: 56 }} value={item.recommendation || ''} onChange={(e) => updateRecommendation(idx, e.target.value)} /></div>
+                <FormField label="Recommendation" labelStyle={{ margin: '0 0 5px', fontWeight: 700 }}>
+                  <textarea style={{ ...input, minHeight: 56 }} value={item.recommendation || ''} onChange={(e) => updateRecommendation(idx, e.target.value)} />
+                </FormField>
               </div>
             ))}
 
@@ -846,7 +780,7 @@ export default function CreateQuote() {
               />
               Show payment details in PDF
             </label>
-            <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'auto' }}>
+            <TableViewport label="Quotation recommendations" style={{ border: '1px solid var(--border)', borderRadius: 10 }}>
               <table className="portal-data-table" style={{ width: '100%', minWidth: isMobile ? 680 : '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                 <thead>
                   <tr>
@@ -862,24 +796,34 @@ export default function CreateQuote() {
                       <td style={{ padding: 8 }}>{idx + 1}</td>
                       <td style={{ padding: 8 }}>{item.service_name || '-'}</td>
                       <td style={{ padding: 8 }}>{item.infestation_level || '-'}</td>
-                      <td style={{ padding: 8 }}><textarea style={{ ...input, minHeight: 72, resize: 'vertical' }} value={item.recommendation || ''} onChange={(e) => updateRecommendation(idx, e.target.value)} /></td>
+                      <td style={{ padding: 8 }}><textarea aria-label={`Recommendation for service ${idx + 1}`} style={{ ...input, minHeight: 72, resize: 'vertical' }} value={item.recommendation || ''} onChange={(e) => updateRecommendation(idx, e.target.value)} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableViewport>
           </div>
         )}
 
         {active === 4 && (
           <div style={{ display: 'grid', gap: 10 }}>
             <div style={pricingGridStyle}>
-              <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Subtotal (Without GST)</p><input style={input} readOnly value={money(subtotalWithout)} /></div>
-              <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>GST Total</p><input style={input} readOnly value={money(gstTotal)} /></div>
-              <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Round Off</p><input type="number" style={input} value={form.round_off || 0} onChange={(e) => setForm((p) => ({ ...p, round_off: Number(e.target.value) || 0 }))} /></div>
-              <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Grand Total</p><input style={input} readOnly value={money(grandTotal)} /></div>
+              <FormField label="Subtotal (Without GST)" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+                <input style={input} readOnly value={money(subtotalWithout)} />
+              </FormField>
+              <FormField label="GST Total" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+                <input style={input} readOnly value={money(gstTotal)} />
+              </FormField>
+              <FormField label="Round Off" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+                <input type="number" style={input} value={form.round_off || 0} onChange={(e) => setForm((p) => ({ ...p, round_off: Number(e.target.value) || 0 }))} />
+              </FormField>
+              <FormField label="Grand Total" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+                <input style={input} readOnly value={money(grandTotal)} />
+              </FormField>
             </div>
-            <div><p style={{ margin: '0 0 6px', fontWeight: 700 }}>Amount in Words</p><input style={input} readOnly value={`${formatRupeeAmount(grandTotal)} Rupees Only`} /></div>
+            <FormField label="Amount in Words" labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
+              <input style={input} readOnly value={`${formatRupeeAmount(grandTotal)} Rupees Only`} />
+            </FormField>
           </div>
         )}
 
@@ -899,27 +843,26 @@ export default function CreateQuote() {
               ['payment_terms', 'Payment Terms'],
               ['closing_paragraph', 'Closing Paragraph']
             ].map(([key, label]) => (
-              <div key={key}>
-                <p style={{ margin: '0 0 6px', fontWeight: 700 }}>{label}</p>
+              <FormField key={key} label={label} labelStyle={{ margin: '0 0 6px', fontWeight: 700 }}>
                 <textarea
                   style={termsTextAreaStyle}
                   value={form[key] || ''}
                   readOnly={!termsEditable}
                   onChange={(e) => setForm((p) => ({ ...p, [key]: e.target.value }))}
                 />
-              </div>
+              </FormField>
             ))}
           </div>
         )}
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <p style={{ margin: 0, color: status.toLowerCase().includes('failed') || status.toLowerCase().includes('could not') ? '#dc2626' : '#2563eb', fontWeight: 700 }}>{status}</p>
-        <div style={footerActionsStyle}>
-          <button type="button" style={{ ...btnGhost, ...footerButtonStyle }} onClick={() => saveQuotation('Draft')}>Save Draft</button>
-          <button type="button" style={{ ...btnPrimary, ...footerButtonStyle }} onClick={() => saveQuotation('Final')}>Save Quotation</button>
-          <button type="button" style={{ ...btnGhost, ...footerButtonStyle }} onClick={openPdf}>Preview / Download PDF</button>
-        </div>
+        <p role="status" style={{ margin: 0, color: status.toLowerCase().includes('failed') || status.toLowerCase().includes('could not') ? 'var(--status-danger-text)' : 'var(--status-info-text)', fontWeight: 700 }}>{status}</p>
+        <CRMFormActions style={footerActionsStyle}>
+          <AppButton variant="outline" style={footerButtonStyle} onClick={() => saveQuotation('Draft')}>Save Draft</AppButton>
+          <AppButton variant="primary" style={footerButtonStyle} onClick={() => saveQuotation('Final')}>Save Quotation</AppButton>
+          <AppButton variant="outline" style={footerButtonStyle} onClick={openPdf}>Preview / Download PDF</AppButton>
+        </CRMFormActions>
       </div>
     </section>
   );

@@ -1,8 +1,14 @@
+import '../styles/reportPresentation.css';
+
+import '../styles/payrollPresentation.css';
+import PageHeader from './ui/PageHeader';
+import StatusBadge from './ui/StatusBadge';
+import { SectionHeader, TabBar, TableViewport } from './ui/PortalPrimitives';
 import { formatPortalDate, formatPortalTime } from '../utils/portalDateTime';
 import { formatRupeeAmount } from '../utils/currencyDisplay';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CRMModalCloseButton } from './ui/CRMForm';
+import { CRMModal, CRMModalCloseButton } from './ui/CRMForm';
 import axios from 'axios';
 import { CalendarDays, ChevronLeft, ChevronRight, CircleDollarSign, Download, FileText, Filter, HandCoins, Landmark, Pencil, ShieldCheck, Trash2, UserRoundCheck } from 'lucide-react';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -13,7 +19,6 @@ import { formatIndianMobileNumber } from '../utils/phone';
 import { buildPortalAuthHeaders, getPortalUserId, getPortalUserName, getPortalUserRole } from '../utils/portalAuth';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-const PAYROLL_DASHBOARD_CACHE_KEY = 'payroll_dashboard_cache_v1';
 const defaultPayrollMetaConfig = {
   weeklyOffDay: 0,
   lateMarkGraceMinutes: 15,
@@ -74,12 +79,11 @@ const getEmployeeDisplayName = (entry = {}) => {
   return fullName || String(entry?.employeeName || entry?.name || entry?.displayName || entry?.empCode || entry?.employeeCode || '').trim();
 };
 
-const statusBadgeStyle = (statusRaw) => {
-  const status = String(statusRaw || '').toLowerCase();
-  if (status === 'paid') return { background: 'var(--payroll-badge-paid-bg)', color: 'var(--payroll-badge-paid-text)', border: '1px solid var(--payroll-badge-paid-border)' };
-  if (status === 'hold') return { background: 'var(--payroll-badge-hold-bg)', color: 'var(--payroll-badge-hold-text)', border: '1px solid var(--payroll-badge-hold-border)' };
-  if (status === 'generated') return { background: 'var(--payroll-badge-generated-bg)', color: 'var(--payroll-badge-generated-text)', border: '1px solid var(--payroll-badge-generated-border)' };
-  return { background: 'var(--payroll-badge-neutral-bg)', color: 'var(--payroll-badge-neutral-text)', border: '1px solid var(--payroll-badge-neutral-border)' };
+const payrollStatusTone = (value) => {
+  const status = String(value || '').toLowerCase();
+  if (status === 'paid' || status === 'generated') return 'active';
+  if (status === 'hold' || status === 'pending' || status === 'unpaid') return 'pending';
+  return 'neutral';
 };
 
 const payrollHistoryColumns = [
@@ -391,44 +395,21 @@ const salaryFormDefaults = {
   notes: ''
 };
 
-const readPayrollDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(PAYROLL_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergePayrollDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readPayrollDashboardCache() || {};
-    window.sessionStorage.setItem(PAYROLL_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is best effort only.
-  }
-};
-
 export default function PayrollModule() {
   const role = useMemo(() => roleFlags(), []);
-  const [cachedDashboard] = useState(() => readPayrollDashboardCache());
   const [activeTab, setActiveTab] = useState('dashboard');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [month, setMonth] = useState(defaultMonth);
   const [year, setYear] = useState(defaultYear);
 
-  const [employees, setEmployees] = useState(() => Array.isArray(cachedDashboard?.employees) ? cachedDashboard.employees : []);
-  const [salaryStructures, setSalaryStructures] = useState(() => Array.isArray(cachedDashboard?.salaryStructures) ? cachedDashboard.salaryStructures : []);
-  const [holidays, setHolidays] = useState(() => Array.isArray(cachedDashboard?.holidays) ? cachedDashboard.holidays : []);
-  const [advances, setAdvances] = useState(() => Array.isArray(cachedDashboard?.advances) ? cachedDashboard.advances : []);
-  const [dashboard, setDashboard] = useState(() => cachedDashboard?.dashboard || null);
-  const [payrollItems, setPayrollItems] = useState(() => Array.isArray(cachedDashboard?.payrollItems) ? cachedDashboard.payrollItems : []);
-  const [meta, setMeta] = useState(() => cachedDashboard?.meta || { config: { ...defaultPayrollMetaConfig } });
+  const [employees, setEmployees] = useState([]);
+  const [salaryStructures, setSalaryStructures] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [advances, setAdvances] = useState([]);
+  const [dashboard, setDashboard] = useState(null);
+  const [payrollItems, setPayrollItems] = useState([]);
+  const [meta, setMeta] = useState(() => ({ config: { ...defaultPayrollMetaConfig } }));
 
   const [filters, setFilters] = useState({ employeeId: '', department: '', paymentStatus: '', payrollStatus: '', search: '' });
   const [salaryForm, setSalaryForm] = useState(salaryFormDefaults);
@@ -584,7 +565,6 @@ export default function PayrollModule() {
   const setupTableMinWidth = payrollSetupColumns.reduce((sum, column) => sum + (getSetupColumnWidth(column.key) || column.width), 0);
   const advanceTableMinWidth = payrollAdvanceColumns.reduce((sum, column) => sum + (getAdvanceColumnWidth(column.key) || column.width), 0);
   const holidayTableMinWidth = payrollHolidayColumns.reduce((sum, column) => sum + (getHolidayColumnWidth(column.key) || column.width), 0);
-  const cacheMatchesSelection = Boolean(cachedDashboard && String(cachedDashboard.month) === String(month) && String(cachedDashboard.year) === String(year));
   const setupTableStyle = { ...shell.table, minWidth: `${Math.max(920, setupTableMinWidth)}px`, tableLayout: 'fixed' };
   const advanceTableStyle = { ...shell.table, minWidth: `${Math.max(980, advanceTableMinWidth)}px`, tableLayout: 'fixed' };
   const holidayTableStyle = { ...shell.table, minWidth: `${Math.max(760, holidayTableMinWidth)}px`, tableLayout: 'fixed' };
@@ -674,17 +654,6 @@ export default function PayrollModule() {
           setStatus('');
         }
 
-        mergePayrollDashboardCache({
-          month,
-          year,
-          employees: normalizedEmployees,
-          meta: nextMeta,
-          salaryStructures: nextSalaryStructures,
-          holidays: nextHolidays,
-          advances: nextAdvances,
-          dashboard: nextDashboard,
-          payrollItems: scopedItems
-        });
       } catch (error) {
         console.error('Payroll fetch failed', error);
         setStatus(error?.response?.data?.error || 'Unable to load payroll module right now.');
@@ -701,9 +670,9 @@ export default function PayrollModule() {
   };
 
   useEffect(() => {
-    reloadAll({ silent: cacheMatchesSelection });
+    reloadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, year, cacheMatchesSelection]);
+  }, [month, year]);
 
   useEffect(() => {
     const handleResize = () => setScreenWidth(window.innerWidth);
@@ -1482,43 +1451,43 @@ export default function PayrollModule() {
           <p style={shell.setupHint}>Keep the employee rate and effective date short, then fill the profile below only if needed.</p>
         </div>
         <div style={screenWidth < 720 ? { ...shell.row, gridTemplateColumns: '1fr' } : shell.row}>
-          <div style={shell.field}><p style={shell.label}>Employee</p><select style={shell.input} value={salaryForm.employeeId} onChange={(event) => loadEmployeeToSalaryForm(event.target.value)}><option value="">Select employee</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode} ({entry.empCode})</option>)}</select></div>
-          <div style={shell.field}><p style={shell.label}>Effective Date</p><input type="date" style={shell.input} value={salaryForm.effectiveDate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, effectiveDate: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Salary Type</p><select style={shell.input} value={salaryForm.salaryType} onChange={(event) => setSalaryForm((prev) => ({ ...prev, salaryType: event.target.value }))}><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="hourly">Hourly</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Basic Salary</p><input type="number" style={shell.input} value={salaryForm.basicSalary} onChange={(event) => setSalaryForm((prev) => ({ ...prev, basicSalary: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Daily Rate</p><input type="number" style={shell.input} value={salaryForm.dailyRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, dailyRate: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Hourly Rate</p><input type="number" style={shell.input} value={salaryForm.hourlyRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, hourlyRate: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Overtime Rate</p><input type="number" style={shell.input} value={salaryForm.overtimeRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, overtimeRate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Employee</p><select aria-label="Employee" style={shell.input} value={salaryForm.employeeId} onChange={(event) => loadEmployeeToSalaryForm(event.target.value)}><option value="">Select employee</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode} ({entry.empCode})</option>)}</select></div>
+          <div style={shell.field}><p style={shell.label}>Effective Date</p><input aria-label="Effective Date" type="date" style={shell.input} value={salaryForm.effectiveDate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, effectiveDate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Salary Type</p><select aria-label="Salary Type" style={shell.input} value={salaryForm.salaryType} onChange={(event) => setSalaryForm((prev) => ({ ...prev, salaryType: event.target.value }))}><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="hourly">Hourly</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Basic Salary</p><input aria-label="Basic Salary" type="number" style={shell.input} value={salaryForm.basicSalary} onChange={(event) => setSalaryForm((prev) => ({ ...prev, basicSalary: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Daily Rate</p><input aria-label="Daily Rate" type="number" style={shell.input} value={salaryForm.dailyRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, dailyRate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Hourly Rate</p><input aria-label="Hourly Rate" type="number" style={shell.input} value={salaryForm.hourlyRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, hourlyRate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Overtime Rate</p><input aria-label="Overtime Rate" type="number" style={shell.input} value={salaryForm.overtimeRate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, overtimeRate: event.target.value }))} /></div>
         </div>
         <div style={shell.setupSection}>
           <p style={shell.setupSectionTitle}>Payroll Profile</p>
           <p style={shell.setupHint}>Bank and identity fields are optional. Add them when the employee is ready for salary slip generation.</p>
         </div>
         <div style={screenWidth < 720 ? { ...shell.row, gridTemplateColumns: '1fr' } : shell.row}>
-          <div style={shell.field}><p style={shell.label}>Bank Name</p><input style={shell.input} value={salaryForm.bankName} onChange={(event) => setSalaryForm((prev) => ({ ...prev, bankName: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Account Number</p><input style={shell.input} value={salaryForm.accountNumber} onChange={(event) => setSalaryForm((prev) => ({ ...prev, accountNumber: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>IFSC</p><input style={shell.input} value={salaryForm.ifsc} onChange={(event) => setSalaryForm((prev) => ({ ...prev, ifsc: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>UPI ID</p><input style={shell.input} value={salaryForm.upiId} onChange={(event) => setSalaryForm((prev) => ({ ...prev, upiId: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>PAN</p><input style={shell.input} value={salaryForm.pan} onChange={(event) => setSalaryForm((prev) => ({ ...prev, pan: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Aadhaar</p><input style={shell.input} value={salaryForm.aadhaar} onChange={(event) => setSalaryForm((prev) => ({ ...prev, aadhaar: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Joining Date</p><input type="date" style={shell.input} value={salaryForm.joiningDate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, joiningDate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Bank Name</p><input aria-label="Bank Name" style={shell.input} value={salaryForm.bankName} onChange={(event) => setSalaryForm((prev) => ({ ...prev, bankName: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Account Number</p><input aria-label="Account Number" style={shell.input} value={salaryForm.accountNumber} onChange={(event) => setSalaryForm((prev) => ({ ...prev, accountNumber: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>IFSC</p><input aria-label="IFSC" style={shell.input} value={salaryForm.ifsc} onChange={(event) => setSalaryForm((prev) => ({ ...prev, ifsc: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>UPI ID</p><input aria-label="UPI ID" style={shell.input} value={salaryForm.upiId} onChange={(event) => setSalaryForm((prev) => ({ ...prev, upiId: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>PAN</p><input aria-label="PAN" style={shell.input} value={salaryForm.pan} onChange={(event) => setSalaryForm((prev) => ({ ...prev, pan: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Aadhaar</p><input aria-label="Aadhaar" style={shell.input} value={salaryForm.aadhaar} onChange={(event) => setSalaryForm((prev) => ({ ...prev, aadhaar: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Joining Date</p><input aria-label="Joining Date" type="date" style={shell.input} value={salaryForm.joiningDate} onChange={(event) => setSalaryForm((prev) => ({ ...prev, joiningDate: event.target.value }))} /></div>
         </div>
         <div style={shell.setupSection}>
           <p style={shell.setupSectionTitle}>Allowances</p>
         </div>
         <div style={screenWidth < 720 ? { ...shell.row, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : shell.row}>
-          <div style={shell.field}><p style={shell.label}>HRA</p><input type="number" style={shell.input} value={salaryForm.hra} onChange={(event) => setSalaryForm((prev) => ({ ...prev, hra: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Conveyance</p><input type="number" style={shell.input} value={salaryForm.conveyance} onChange={(event) => setSalaryForm((prev) => ({ ...prev, conveyance: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Mobile</p><input type="number" style={shell.input} value={salaryForm.mobile} onChange={(event) => setSalaryForm((prev) => ({ ...prev, mobile: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Bonus</p><input type="number" style={shell.input} value={salaryForm.bonus} onChange={(event) => setSalaryForm((prev) => ({ ...prev, bonus: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Incentive</p><input type="number" style={shell.input} value={salaryForm.incentive} onChange={(event) => setSalaryForm((prev) => ({ ...prev, incentive: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Other Allowance</p><input type="number" style={shell.input} value={salaryForm.otherAllowance} onChange={(event) => setSalaryForm((prev) => ({ ...prev, otherAllowance: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Food</p><input type="number" style={shell.input} value={salaryForm.food} onChange={(event) => setSalaryForm((prev) => ({ ...prev, food: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>HRA</p><input aria-label="HRA" type="number" style={shell.input} value={salaryForm.hra} onChange={(event) => setSalaryForm((prev) => ({ ...prev, hra: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Conveyance</p><input aria-label="Conveyance" type="number" style={shell.input} value={salaryForm.conveyance} onChange={(event) => setSalaryForm((prev) => ({ ...prev, conveyance: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Mobile</p><input aria-label="Mobile" type="number" style={shell.input} value={salaryForm.mobile} onChange={(event) => setSalaryForm((prev) => ({ ...prev, mobile: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Bonus</p><input aria-label="Bonus" type="number" style={shell.input} value={salaryForm.bonus} onChange={(event) => setSalaryForm((prev) => ({ ...prev, bonus: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Incentive</p><input aria-label="Incentive" type="number" style={shell.input} value={salaryForm.incentive} onChange={(event) => setSalaryForm((prev) => ({ ...prev, incentive: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Other Allowance</p><input aria-label="Other Allowance" type="number" style={shell.input} value={salaryForm.otherAllowance} onChange={(event) => setSalaryForm((prev) => ({ ...prev, otherAllowance: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Food</p><input aria-label="Food" type="number" style={shell.input} value={salaryForm.food} onChange={(event) => setSalaryForm((prev) => ({ ...prev, food: event.target.value }))} /></div>
         </div>
         {(salaryForm.customAllowances || []).map((entry, index) => (
           <div key={`custom-earning-${index}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(140px, 220px) auto', gap: '8px', alignItems: 'end' }}>
-            <div style={shell.field}><p style={shell.label}>New Earning Name</p><input style={shell.input} placeholder="e.g. Travel Allowance" value={entry.name} onChange={(event) => updateCustomSalaryComponent('allowance', index, 'name', event.target.value)} /></div>
-            <div style={shell.field}><p style={shell.label}>Amount</p><input type="number" style={shell.input} value={entry.amount} onChange={(event) => updateCustomSalaryComponent('allowance', index, 'amount', event.target.value)} /></div>
+            <div style={shell.field}><p style={shell.label}>New Earning Name</p><input aria-label="New Earning Name" style={shell.input} placeholder="e.g. Travel Allowance" value={entry.name} onChange={(event) => updateCustomSalaryComponent('allowance', index, 'name', event.target.value)} /></div>
+            <div style={shell.field}><p style={shell.label}>Amount</p><input aria-label="Amount" type="number" style={shell.input} value={entry.amount} onChange={(event) => updateCustomSalaryComponent('allowance', index, 'amount', event.target.value)} /></div>
             <button type="button" style={shell.btnLight} onClick={() => removeCustomSalaryComponent('allowance', index)}>Remove</button>
           </div>
         ))}
@@ -1527,24 +1496,24 @@ export default function PayrollModule() {
           <p style={shell.setupSectionTitle}>Deductions</p>
         </div>
         <div style={screenWidth < 720 ? { ...shell.row, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : shell.row}>
-          <div style={shell.field}><p style={shell.label}>Leave Deduction</p><input type="number" style={shell.input} value={salaryForm.leaveDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, leaveDeduction: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Late Deduction</p><input type="number" style={shell.input} value={salaryForm.lateDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, lateDeduction: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Late Per Mark</p><input type="number" style={shell.input} value={salaryForm.latePerMark} onChange={(event) => setSalaryForm((prev) => ({ ...prev, latePerMark: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Advance Deduction</p><input type="number" style={shell.input} value={salaryForm.advanceDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, advanceDeduction: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Loan Deduction</p><input type="number" style={shell.input} value={salaryForm.loanDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, loanDeduction: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>PF</p><input type="number" style={shell.input} value={salaryForm.pf} onChange={(event) => setSalaryForm((prev) => ({ ...prev, pf: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>ESI</p><input type="number" style={shell.input} value={salaryForm.esi} onChange={(event) => setSalaryForm((prev) => ({ ...prev, esi: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Other Deduction</p><input type="number" style={shell.input} value={salaryForm.otherDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, otherDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Leave Deduction</p><input aria-label="Leave Deduction" type="number" style={shell.input} value={salaryForm.leaveDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, leaveDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Late Deduction</p><input aria-label="Late Deduction" type="number" style={shell.input} value={salaryForm.lateDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, lateDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Late Per Mark</p><input aria-label="Late Per Mark" type="number" style={shell.input} value={salaryForm.latePerMark} onChange={(event) => setSalaryForm((prev) => ({ ...prev, latePerMark: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Advance Deduction</p><input aria-label="Advance Deduction" type="number" style={shell.input} value={salaryForm.advanceDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, advanceDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Loan Deduction</p><input aria-label="Loan Deduction" type="number" style={shell.input} value={salaryForm.loanDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, loanDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>PF</p><input aria-label="PF" type="number" style={shell.input} value={salaryForm.pf} onChange={(event) => setSalaryForm((prev) => ({ ...prev, pf: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>ESI</p><input aria-label="ESI" type="number" style={shell.input} value={salaryForm.esi} onChange={(event) => setSalaryForm((prev) => ({ ...prev, esi: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Other Deduction</p><input aria-label="Other Deduction" type="number" style={shell.input} value={salaryForm.otherDeduction} onChange={(event) => setSalaryForm((prev) => ({ ...prev, otherDeduction: event.target.value }))} /></div>
         </div>
         {(salaryForm.customDeductions || []).map((entry, index) => (
           <div key={`custom-deduction-${index}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(140px, 220px) auto', gap: '8px', alignItems: 'end' }}>
-            <div style={shell.field}><p style={shell.label}>New Deduction Name</p><input style={shell.input} placeholder="e.g. Canteen Deduction" value={entry.name} onChange={(event) => updateCustomSalaryComponent('deduction', index, 'name', event.target.value)} /></div>
-            <div style={shell.field}><p style={shell.label}>Amount</p><input type="number" style={shell.input} value={entry.amount} onChange={(event) => updateCustomSalaryComponent('deduction', index, 'amount', event.target.value)} /></div>
+            <div style={shell.field}><p style={shell.label}>New Deduction Name</p><input aria-label="New Deduction Name" style={shell.input} placeholder="e.g. Canteen Deduction" value={entry.name} onChange={(event) => updateCustomSalaryComponent('deduction', index, 'name', event.target.value)} /></div>
+            <div style={shell.field}><p style={shell.label}>Amount</p><input aria-label="Amount" type="number" style={shell.input} value={entry.amount} onChange={(event) => updateCustomSalaryComponent('deduction', index, 'amount', event.target.value)} /></div>
             <button type="button" style={shell.btnLight} onClick={() => removeCustomSalaryComponent('deduction', index)}>Remove</button>
           </div>
         ))}
         <div style={shell.setupActionRow}><button type="button" style={{ ...shell.btnLight, ...shell.setupButton }} onClick={() => addCustomSalaryComponent('deduction')}>+ Add Deduction</button></div>
-        <div style={shell.field}><p style={shell.label}>Notes</p><textarea style={{ ...shell.input, minHeight: '72px' }} value={salaryForm.notes} onChange={(event) => setSalaryForm((prev) => ({ ...prev, notes: event.target.value }))} /></div>
+        <div style={shell.field}><p style={shell.label}>Notes</p><textarea aria-label="Notes" style={{ ...shell.input, minHeight: '72px' }} value={salaryForm.notes} onChange={(event) => setSalaryForm((prev) => ({ ...prev, notes: event.target.value }))} /></div>
         <div style={shell.setupActionRow}>
           <button type="button" style={{ ...shell.btn, ...shell.setupButton }} onClick={saveSalaryStructure} disabled={!role.canManage || busy}>Save Salary Structure</button>
           <button type="button" style={{ ...shell.btnLight, ...shell.setupButton }} onClick={() => syncEmployeeMasterSalary(false)} disabled={!role.canManage || busy}>Sync Employee Master</button>
@@ -1552,7 +1521,7 @@ export default function PayrollModule() {
           <button type="button" style={{ ...shell.btnLight, ...shell.setupButton }} onClick={() => setSalaryForm(salaryFormDefaults)}>Reset</button>
         </div>
       </div>
-      <div style={shell.setupTableWrap}>
+      <TableViewport label="Salary structures" style={shell.setupTableWrap}>
         <table style={setupTableStyle}>
           <colgroup>{payrollSetupColumns.map((column) => <col key={column.key} style={{ width: `${getSetupColumnWidth(column.key)}px` }} />)}</colgroup>
           <thead>
@@ -1578,7 +1547,7 @@ export default function PayrollModule() {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
     </>
   );
 
@@ -1666,11 +1635,11 @@ export default function PayrollModule() {
       <div style={shell.panel}>
         <h3 style={shell.panelTitle}><Filter size={16} /> Salary History</h3>
         <div style={shell.row}>
-          <div style={shell.field}><p style={shell.label}>Employee</p><select style={shell.input} value={filters.employeeId} onChange={(event) => setFilters((prev) => ({ ...prev, employeeId: event.target.value }))}><option value="">All</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode}</option>)}</select></div>
-          <div style={shell.field}><p style={shell.label}>Department</p><select style={shell.input} value={filters.department} onChange={(event) => setFilters((prev) => ({ ...prev, department: event.target.value }))}><option value="">All</option>{departments.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select></div>
-          <div style={shell.field}><p style={shell.label}>Payment Status</p><select style={shell.input} value={filters.paymentStatus} onChange={(event) => setFilters((prev) => ({ ...prev, paymentStatus: event.target.value }))}><option value="">All</option><option value="Pending">Pending</option><option value="Paid">Paid</option><option value="Hold">Hold</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Payroll Status</p><select style={shell.input} value={filters.payrollStatus} onChange={(event) => setFilters((prev) => ({ ...prev, payrollStatus: event.target.value }))}><option value="">All</option><option value="Draft">Draft</option><option value="Generated">Generated</option><option value="Paid">Paid</option><option value="Hold">Hold</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Search Name / ID</p><input style={shell.input} value={filters.search} onChange={(event) => setFilters((prev) => ({ ...prev, search: event.target.value }))} placeholder="Search employee" /></div>
+          <div style={shell.field}><p style={shell.label}>Employee</p><select aria-label="Employee" style={shell.input} value={filters.employeeId} onChange={(event) => setFilters((prev) => ({ ...prev, employeeId: event.target.value }))}><option value="">All</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode}</option>)}</select></div>
+          <div style={shell.field}><p style={shell.label}>Department</p><select aria-label="Department" style={shell.input} value={filters.department} onChange={(event) => setFilters((prev) => ({ ...prev, department: event.target.value }))}><option value="">All</option>{departments.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select></div>
+          <div style={shell.field}><p style={shell.label}>Payment Status</p><select aria-label="Payment Status" style={shell.input} value={filters.paymentStatus} onChange={(event) => setFilters((prev) => ({ ...prev, paymentStatus: event.target.value }))}><option value="">All</option><option value="Pending">Pending</option><option value="Paid">Paid</option><option value="Hold">Hold</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Payroll Status</p><select aria-label="Payroll Status" style={shell.input} value={filters.payrollStatus} onChange={(event) => setFilters((prev) => ({ ...prev, payrollStatus: event.target.value }))}><option value="">All</option><option value="Draft">Draft</option><option value="Generated">Generated</option><option value="Paid">Paid</option><option value="Hold">Hold</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Search Name / ID</p><input aria-label="Search Name / ID" style={shell.input} value={filters.search} onChange={(event) => setFilters((prev) => ({ ...prev, search: event.target.value }))} placeholder="Search employee" /></div>
         </div>
       </div>
       {screenWidth < 960 ? (
@@ -1682,7 +1651,7 @@ export default function PayrollModule() {
                   <p style={shell.historyTitle}>{entry.employeeName}</p>
                   <p style={shell.historySub}>{entry.employeeCode} • {entry.department || '-'} • {monthOptions.find((item) => Number(item.value) === Number(entry.month))?.label || entry.month} {entry.year}</p>
                 </div>
-                <span style={{ ...shell.badge, ...statusBadgeStyle(entry.payrollStatus) }}>{entry.payrollStatus}</span>
+                <StatusBadge status={payrollStatusTone(entry.payrollStatus)}>{entry.payrollStatus || '—'}</StatusBadge>
               </div>
               <div style={shell.historyMetaGrid}>
                 <div style={shell.historyMetric}>
@@ -1691,7 +1660,7 @@ export default function PayrollModule() {
                 </div>
                 <div style={shell.historyMetric}>
                   <p style={shell.historyMetricLabel}>Payment</p>
-                  <p style={shell.historyMetricValue}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.paymentStatus) }}>{entry.paymentStatus}</span></p>
+                  <p style={shell.historyMetricValue}><StatusBadge status={payrollStatusTone(entry.paymentStatus)}>{entry.paymentStatus || '—'}</StatusBadge></p>
                 </div>
                 <div style={shell.historyMetric}>
                   <p style={shell.historyMetricLabel}>Gross</p>
@@ -1720,7 +1689,7 @@ export default function PayrollModule() {
           {pagedPayrollItems.length === 0 ? <div style={{ ...shell.historyCard, textAlign: 'center', color: '#64748b' }}>No payroll rows found for selected filter.</div> : null}
         </div>
       ) : (
-        <div style={shell.tableWrap}>
+        <TableViewport label="Salary history" style={shell.tableWrap}>
           <table style={historyTableStyle}>
             <colgroup>
               {payrollHistoryColumns.map((column) => (
@@ -1755,8 +1724,8 @@ export default function PayrollModule() {
                   <td style={historyBodyCellStyle('gross', 'center')}>INR {money(entry.grossSalary)}</td>
                   <td style={historyBodyCellStyle('deductions', 'center')}>INR {money(entry?.deductions?.total)}</td>
                   <td style={historyBodyCellStyle('net', 'center')}><strong>INR {money(entry.netSalary)}</strong></td>
-                  <td style={historyBodyCellStyle('payroll', 'center')}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.payrollStatus) }}>{entry.payrollStatus}</span></td>
-                  <td style={historyBodyCellStyle('payment', 'center')}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.paymentStatus) }}>{entry.paymentStatus}</span></td>
+                  <td style={historyBodyCellStyle('payroll', 'center')}><StatusBadge status={payrollStatusTone(entry.payrollStatus)}>{entry.payrollStatus || '—'}</StatusBadge></td>
+                  <td style={historyBodyCellStyle('payment', 'center')}><StatusBadge status={payrollStatusTone(entry.paymentStatus)}>{entry.paymentStatus || '—'}</StatusBadge></td>
                   <td style={historyBodyCellStyle('action', 'center')}>{renderPayrollHistoryActions(entry, false)}</td>
                 </tr>
               ))}
@@ -1765,7 +1734,7 @@ export default function PayrollModule() {
               ) : null}
             </tbody>
           </table>
-        </div>
+        </TableViewport>
       )}
       <div style={{ ...shell.actionRow, justifyContent: 'flex-end' }}>
         <div style={shell.actionRow}>
@@ -1781,16 +1750,16 @@ export default function PayrollModule() {
       <div style={shell.panel}>
         <h3 style={shell.panelTitle}><HandCoins size={16} /> Advance Salary / Loan</h3>
         <div style={shell.row}>
-          <div style={shell.field}><p style={shell.label}>Employee</p><select style={shell.input} value={advanceForm.employeeId} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, employeeId: event.target.value }))}><option value="">Select</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode}</option>)}</select></div>
-          <div style={shell.field}><p style={shell.label}>Advance Amount</p><input type="number" style={shell.input} value={advanceForm.amount} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, amount: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Monthly Deduction</p><input type="number" style={shell.input} value={advanceForm.monthlyDeduction} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, monthlyDeduction: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Mode</p><select style={shell.input} value={advanceForm.deductionMode} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, deductionMode: event.target.value }))}><option value="partial">Partial</option><option value="full">Full</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Issued Date</p><input type="date" style={shell.input} value={advanceForm.issuedDate} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, issuedDate: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Employee</p><select aria-label="Employee" style={shell.input} value={advanceForm.employeeId} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, employeeId: event.target.value }))}><option value="">Select</option>{employees.map((entry) => <option key={entry._id} value={entry._id}>{[entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.empCode}</option>)}</select></div>
+          <div style={shell.field}><p style={shell.label}>Advance Amount</p><input aria-label="Advance Amount" type="number" style={shell.input} value={advanceForm.amount} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, amount: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Monthly Deduction</p><input aria-label="Monthly Deduction" type="number" style={shell.input} value={advanceForm.monthlyDeduction} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, monthlyDeduction: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Mode</p><select aria-label="Mode" style={shell.input} value={advanceForm.deductionMode} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, deductionMode: event.target.value }))}><option value="partial">Partial</option><option value="full">Full</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Issued Date</p><input aria-label="Issued Date" type="date" style={shell.input} value={advanceForm.issuedDate} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, issuedDate: event.target.value }))} /></div>
         </div>
-        <div style={shell.field}><p style={shell.label}>Reason</p><input style={shell.input} value={advanceForm.reason} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, reason: event.target.value }))} /></div>
+        <div style={shell.field}><p style={shell.label}>Reason</p><input aria-label="Reason" style={shell.input} value={advanceForm.reason} onChange={(event) => setAdvanceForm((prev) => ({ ...prev, reason: event.target.value }))} /></div>
         <div style={shell.actionRow}><button type="button" style={shell.btn} onClick={saveAdvance} disabled={busy || !role.canManage}>Save Advance</button></div>
       </div>
-      <div style={shell.tableWrap}>
+      <TableViewport label="Salary advances" style={shell.tableWrap}>
         <table style={advanceTableStyle}>
           <colgroup>{payrollAdvanceColumns.map((column) => <col key={column.key} style={{ width: `${getAdvanceColumnWidth(column.key)}px` }} />)}</colgroup>
           <thead>
@@ -1814,7 +1783,7 @@ export default function PayrollModule() {
                 <td style={advanceBodyCellStyle('recovered', 'center')}>INR {money(entry.recoveredAmount)}</td>
                 <td style={advanceBodyCellStyle('balance', 'center')}><strong>INR {money(entry.balanceAmount)}</strong></td>
                 <td style={advanceBodyCellStyle('monthlyDeduction', 'center')}>INR {money(entry.monthlyDeduction)}</td>
-                <td style={advanceBodyCellStyle('status', 'center')}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.status) }}>{entry.status}</span></td>
+                <td style={advanceBodyCellStyle('status', 'center')}><StatusBadge status={payrollStatusTone(entry.status)}>{entry.status || '—'}</StatusBadge></td>
                 <td style={advanceBodyCellStyle('action', 'center')}>
                   <button type="button" style={shell.btnLight} onClick={() => removeAdvance(entry._id)} disabled={!role.canManage || busy}>Delete</button>
                 </td>
@@ -1823,7 +1792,7 @@ export default function PayrollModule() {
             {advances.length === 0 ? <tr><td colSpan={8} style={{ ...shell.td, textAlign: 'center', color: '#64748b' }}>No advance records.</td></tr> : null}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
     </>
   );
 
@@ -1832,10 +1801,10 @@ export default function PayrollModule() {
       <div style={shell.panel}>
         <h3 style={shell.panelTitle}><CalendarDays size={16} /> Holiday Management</h3>
         <div style={shell.row}>
-          <div style={shell.field}><p style={shell.label}>Date</p><input type="date" style={shell.input} value={holidayForm.date} onChange={(event) => setHolidayForm((prev) => ({ ...prev, date: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Holiday Name</p><input style={shell.input} value={holidayForm.title} onChange={(event) => setHolidayForm((prev) => ({ ...prev, title: event.target.value }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Type</p><select style={shell.input} value={holidayForm.type} onChange={(event) => setHolidayForm((prev) => ({ ...prev, type: event.target.value }))}><option value="paid">Paid</option><option value="unpaid">Unpaid</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Notes</p><input style={shell.input} value={holidayForm.notes} onChange={(event) => setHolidayForm((prev) => ({ ...prev, notes: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Date</p><input aria-label="Date" type="date" style={shell.input} value={holidayForm.date} onChange={(event) => setHolidayForm((prev) => ({ ...prev, date: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Holiday Name</p><input aria-label="Holiday Name" style={shell.input} value={holidayForm.title} onChange={(event) => setHolidayForm((prev) => ({ ...prev, title: event.target.value }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Type</p><select aria-label="Type" style={shell.input} value={holidayForm.type} onChange={(event) => setHolidayForm((prev) => ({ ...prev, type: event.target.value }))}><option value="paid">Paid</option><option value="unpaid">Unpaid</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Notes</p><input aria-label="Notes" style={shell.input} value={holidayForm.notes} onChange={(event) => setHolidayForm((prev) => ({ ...prev, notes: event.target.value }))} /></div>
         </div>
         <div style={shell.actionRow}>
           <button type="button" style={shell.btn} onClick={saveHoliday} disabled={!role.canManage || busy}>Save Holiday</button>
@@ -1852,15 +1821,15 @@ export default function PayrollModule() {
           }}>Save Weekly Off Settings</button>
         </div>
         <div style={shell.row}>
-          <div style={shell.field}><p style={shell.label}>Weekly Off Day</p><select style={shell.input} value={meta?.config?.weeklyOffDay ?? 0} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), weeklyOffDay: Number(event.target.value) } }))}><option value={0}>Sunday</option><option value={1}>Monday</option><option value={2}>Tuesday</option><option value={3}>Wednesday</option><option value={4}>Thursday</option><option value={5}>Friday</option><option value={6}>Saturday</option></select></div>
-          <div style={shell.field}><p style={shell.label}>Late Grace (Minutes)</p><input type="number" style={shell.input} value={meta?.config?.lateMarkGraceMinutes ?? 15} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), lateMarkGraceMinutes: Number(event.target.value || 0) } }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Shift Start Time</p><input style={shell.input} value={meta?.config?.workStartTime ?? '09:30'} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), workStartTime: event.target.value } }))} /></div>
-          <div style={shell.field}><p style={shell.label}>Shift End Time</p><input style={shell.input} value={meta?.config?.workEndTime ?? '17:30'} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), workEndTime: event.target.value } }))} /></div>
-          <div style={shell.field}><p style={shell.label}>OT Cutoff (Minutes)</p><input type="number" style={shell.input} value={meta?.config?.lateOvertimeCutoffMinutes ?? 30} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), lateOvertimeCutoffMinutes: Number(event.target.value || 0) } }))} /></div>
-          <div style={shell.field}><p style={shell.label}>OT Multiplier</p><input type="number" step="0.1" style={shell.input} value={meta?.config?.overtimeMultiplier ?? 2} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), overtimeMultiplier: Number(event.target.value || 0) } }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Weekly Off Day</p><select aria-label="Weekly Off Day" style={shell.input} value={meta?.config?.weeklyOffDay ?? 0} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), weeklyOffDay: Number(event.target.value) } }))}><option value={0}>Sunday</option><option value={1}>Monday</option><option value={2}>Tuesday</option><option value={3}>Wednesday</option><option value={4}>Thursday</option><option value={5}>Friday</option><option value={6}>Saturday</option></select></div>
+          <div style={shell.field}><p style={shell.label}>Late Grace (Minutes)</p><input aria-label="Late Grace (Minutes)" type="number" style={shell.input} value={meta?.config?.lateMarkGraceMinutes ?? 15} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), lateMarkGraceMinutes: Number(event.target.value || 0) } }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Shift Start Time</p><input aria-label="Shift Start Time" style={shell.input} value={meta?.config?.workStartTime ?? '09:30'} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), workStartTime: event.target.value } }))} /></div>
+          <div style={shell.field}><p style={shell.label}>Shift End Time</p><input aria-label="Shift End Time" style={shell.input} value={meta?.config?.workEndTime ?? '17:30'} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), workEndTime: event.target.value } }))} /></div>
+          <div style={shell.field}><p style={shell.label}>OT Cutoff (Minutes)</p><input aria-label="OT Cutoff (Minutes)" type="number" style={shell.input} value={meta?.config?.lateOvertimeCutoffMinutes ?? 30} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), lateOvertimeCutoffMinutes: Number(event.target.value || 0) } }))} /></div>
+          <div style={shell.field}><p style={shell.label}>OT Multiplier</p><input aria-label="OT Multiplier" type="number" step="0.1" style={shell.input} value={meta?.config?.overtimeMultiplier ?? 2} onChange={(event) => setMeta((prev) => ({ ...prev, config: { ...(prev.config || {}), overtimeMultiplier: Number(event.target.value || 0) } }))} /></div>
         </div>
       </div>
-      <div style={shell.tableWrap}>
+      <TableViewport label="Payroll holidays" style={shell.tableWrap}>
         <table style={holidayTableStyle}>
           <colgroup>{payrollHolidayColumns.map((column) => <col key={column.key} style={{ width: `${getHolidayColumnWidth(column.key)}px` }} />)}</colgroup>
           <thead>
@@ -1877,7 +1846,7 @@ export default function PayrollModule() {
               <tr key={entry._id}>
                 <td style={holidayBodyCellStyle('date', 'center')}>{formatPortalDate(entry.date)}</td>
                 <td style={holidayBodyCellStyle('holiday')}>{entry.title}</td>
-                <td style={holidayBodyCellStyle('type', 'center')}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.type) }}>{entry.type}</span></td>
+                <td style={holidayBodyCellStyle('type', 'center')}><StatusBadge status={payrollStatusTone(entry.type)}>{entry.type || '—'}</StatusBadge></td>
                 <td style={holidayBodyCellStyle('notes')}>{entry.notes || '-'}</td>
                 <td style={holidayBodyCellStyle('action', 'center')}><button type="button" style={shell.btnLight} onClick={() => removeHoliday(entry._id)} disabled={!role.canManage || busy}>Delete</button></td>
               </tr>
@@ -1885,12 +1854,12 @@ export default function PayrollModule() {
             {holidays.length === 0 ? <tr><td colSpan={5} style={{ ...shell.td, textAlign: 'center', color: '#64748b' }}>No holidays for selected month.</td></tr> : null}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
     </>
   );
 
   const renderSlips = () => (
-    <div style={shell.panel}>
+    <div className="phase7-payroll-reports" style={shell.panel}>
       <h3 style={shell.panelTitle}><FileText size={16} /> Salary Slips</h3>
       <p style={shell.sub}>Open, download, email, or WhatsApp salary slips for the selected month/year. Use the filters above for the current salary cycle.</p>
       <p style={{ ...shell.sub, marginTop: '-2px', color: '#64748b' }}>Policy note: Monthly salary is divided by calendar days in the month. Weekly-off work is paid as additional day equivalents, with OT shown separately.</p>
@@ -1916,7 +1885,7 @@ export default function PayrollModule() {
                   <p style={shell.slipCardTitle}>{entry.employeeName}</p>
                   <p style={shell.slipCardSub}>{entry.employeeCode} • {monthOptions.find((item) => Number(item.value) === Number(entry.month))?.label || entry.month} {entry.year}</p>
                 </div>
-                <span style={{ ...shell.badge, ...statusBadgeStyle(entry.paymentStatus) }}>{entry.paymentStatus}</span>
+                <StatusBadge status={payrollStatusTone(entry.paymentStatus)}>{entry.paymentStatus || '—'}</StatusBadge>
               </div>
               <div style={shell.slipMetricGrid}>
                 <div style={shell.slipMetric}>
@@ -1931,7 +1900,7 @@ export default function PayrollModule() {
               <div style={shell.slipMetricGrid}>
                 <div style={shell.slipMetric}>
                   <p style={shell.slipMetricLabel}>Payment</p>
-                  <p style={shell.slipMetricValue}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.paymentStatus) }}>{entry.paymentStatus}</span></p>
+                  <p style={shell.slipMetricValue}><StatusBadge status={payrollStatusTone(entry.paymentStatus)}>{entry.paymentStatus || '—'}</StatusBadge></p>
                 </div>
                 <div style={shell.slipMetric}>
                   <p style={shell.slipMetricLabel}>Gross</p>
@@ -1944,7 +1913,7 @@ export default function PayrollModule() {
           {pagedPayrollItems.length === 0 ? <div style={{ ...shell.slipCard, textAlign: 'center', color: '#64748b' }}>No salary slips for selected filter.</div> : null}
         </div>
       ) : (
-        <div style={shell.tableWrap}>
+        <TableViewport label="Salary slips" style={shell.tableWrap}>
           <table style={slipTableStyle}>
             <colgroup>
               {payrollSlipColumns.map((column) => (
@@ -1970,7 +1939,7 @@ export default function PayrollModule() {
                   </td>
                   <td style={slipBodyCellStyle('month', 'center')}>{monthOptions.find((item) => Number(item.value) === Number(entry.month))?.label || entry.month} {entry.year}</td>
                   <td style={slipBodyCellStyle('net', 'center')}>INR {money(entry.netSalary)}</td>
-                  <td style={slipBodyCellStyle('payment', 'center')}><span style={{ ...shell.badge, ...statusBadgeStyle(entry.paymentStatus) }}>{entry.paymentStatus}</span></td>
+                  <td style={slipBodyCellStyle('payment', 'center')}><StatusBadge status={payrollStatusTone(entry.paymentStatus)}>{entry.paymentStatus || '—'}</StatusBadge></td>
                   <td style={slipBodyCellStyle('slip', 'center')}>{entry.slipPath ? 'Ready' : 'Generate'}</td>
                   <td style={slipBodyCellStyle('actions', 'center')}>{renderSlipActions(entry, false)}</td>
                 </tr>
@@ -1978,34 +1947,29 @@ export default function PayrollModule() {
               {pagedPayrollItems.length === 0 ? <tr><td colSpan={6} style={{ ...shell.td, textAlign: 'center', color: '#64748b' }}>No salary slips for selected filter.</td></tr> : null}
             </tbody>
           </table>
-        </div>
+        </TableViewport>
       )}
     </div>
   );
 
   return (
     <section className="payroll-page" style={shell.page}>
-      <div style={shell.hero}>
-        <h2 style={shell.title}>Payroll</h2>
-        <p style={shell.subtitle}>
-          Compact salary processing, history, slips, and employee payroll settings in one clean view.
-        </p>
-      </div>
+      <PageHeader variant="glass" title="Payroll" subtitle="Salary processing, history, slips and employee payroll settings." icon={Landmark} />
 
       <div style={shell.panel}>
         {screenWidth < 720 ? (
           <div style={shell.filterPanel}>
             <div style={shell.filterGrid}>
-              <div style={shell.filterCard}><p style={shell.label}>Month</p><select style={shell.input} value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div>
-              <div style={shell.filterCard}><p style={shell.label}>Year</p><input type="number" style={shell.input} value={year} onChange={(event) => setYear(Number(event.target.value || defaultYear))} /></div>
+              <div style={shell.filterCard}><p style={shell.label}>Month</p><select aria-label="Month" style={shell.input} value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div>
+              <div style={shell.filterCard}><p style={shell.label}>Year</p><input aria-label="Year" type="number" style={shell.input} value={year} onChange={(event) => setYear(Number(event.target.value || defaultYear))} /></div>
               <div style={shell.filterCard}><p style={shell.label}>Role Access</p><div style={shell.filterBadge}>{role.canManage ? 'Admin/HR (Full Control)' : role.canMarkPaid ? 'Accountant (Payment Control)' : 'Employee/Technician (Own Salary Slip View)'}</div></div>
               <div style={shell.filterCard}><p style={shell.label}>Actions</p><button type="button" style={{ ...shell.btn, ...shell.filterButton, width: '100%' }} onClick={reloadAll} disabled={busy}>{busy ? 'Refreshing...' : 'Refresh'}</button></div>
             </div>
           </div>
         ) : (
           <div style={shell.row}>
-            <div style={shell.field}><p style={shell.label}>Month</p><select style={shell.input} value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div>
-            <div style={shell.field}><p style={shell.label}>Year</p><input type="number" style={shell.input} value={year} onChange={(event) => setYear(Number(event.target.value || defaultYear))} /></div>
+            <div style={shell.field}><p style={shell.label}>Month</p><select aria-label="Month" style={shell.input} value={month} onChange={(event) => setMonth(Number(event.target.value))}>{monthOptions.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></div>
+            <div style={shell.field}><p style={shell.label}>Year</p><input aria-label="Year" type="number" style={shell.input} value={year} onChange={(event) => setYear(Number(event.target.value || defaultYear))} /></div>
             <div style={shell.field}><p style={shell.label}>Role Access</p><div style={{ ...shell.input, display: 'flex', alignItems: 'center', fontWeight: 700, color: 'var(--text-primary)' }}>{role.canManage ? 'Admin/HR (Full Control)' : role.canMarkPaid ? 'Accountant (Payment Control)' : 'Employee/Technician (Own Salary Slip View)'}</div></div>
             <div style={{ ...shell.field, justifyContent: 'end' }}>
               <p style={shell.label}>Actions</p>
@@ -2015,7 +1979,7 @@ export default function PayrollModule() {
             </div>
           </div>
         )}
-        <div style={screenWidth < 540 ? shell.tabStripMobile : shell.tabStrip}>
+        <TabBar role="group" aria-label="Payroll sections" revealFocusedTab>
           {tabKeys.map((entry) => (
             <button
               key={entry.key}
@@ -2025,23 +1989,24 @@ export default function PayrollModule() {
                 ...(screenWidth < 540 ? shell.tabMobile : null),
                 ...(activeTab === entry.key ? { background: 'var(--color-primary)', color: '#fff', border: '1px solid rgba(159, 23, 77, 0.38)' } : null)
               }}
+              aria-pressed={activeTab === entry.key}
               onClick={() => setActiveTab(entry.key)}
             >
               {entry.label}
             </button>
           ))}
-        </div>
+        </TabBar>
       </div>
 
       <div style={shell.panel}>
-        <h3 style={shell.panelTitle}>
+        <SectionHeader style={shell.panelTitle}>
           {activeTab === 'dashboard' ? <CircleDollarSign size={16} /> : null}
           {activeTab === 'generate' ? <ShieldCheck size={16} /> : null}
           {activeTab === 'list' ? <Filter size={16} /> : null}
           {activeTab === 'setup' ? <Landmark size={16} /> : null}
           {activeTab === 'slips' ? <FileText size={16} /> : null}
           {tabKeys.find((entry) => entry.key === activeTab)?.label}
-        </h3>
+        </SectionHeader>
         <p style={shell.sub}>
           Business rules enforced: paid leave/holiday not deducted, unpaid leave deducted, half-day deducts half day, and no duplicate paid payroll generation.
         </p>
@@ -2058,44 +2023,44 @@ export default function PayrollModule() {
         {activeTab === 'slips' ? renderSlips() : null}
       </div>
 
-      {status ? <p style={{ ...shell.footer, whiteSpace: 'pre-line' }}>{status}</p> : null}
+      {status ? <p role="status" style={{ ...shell.footer, whiteSpace: 'pre-line' }}>{status}</p> : null}
 
       {paymentModal.open ? (
         createPortal(<div style={shell.modalBg}>
-          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={getModalStyle()}>
-            <div className="crm-modal-surface-header"><div><h3 style={shell.panelTitle}><CircleDollarSign size={16} /> Mark Salary as Paid</h3>
+          <CRMModal className="payroll-dialog" aria-labelledby="payroll-payment-title" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setPaymentModal((prev) => ({ ...prev, open: false, item: null })); }} style={getModalStyle()}>
+            <div className="crm-modal-surface-header"><div><h3 id="payroll-payment-title" style={shell.panelTitle}><CircleDollarSign size={16} /> Mark Salary as Paid</h3>
             <p style={shell.sub}>{paymentModal.item?.employeeName} - Net INR {money(paymentModal.item?.netSalary)}</p></div><CRMModalCloseButton type="button" onClick={() => setPaymentModal((prev) => ({ ...prev, open: false, item: null }))} /></div>
             <div className="crm-modal-surface-body"><div style={{ ...shell.row, gridTemplateColumns: screenWidth < 640 ? '1fr' : 'repeat(3, minmax(0, 1fr))' }}>
-              <div style={shell.field}><p style={shell.label}>Payment Mode</p><select style={shell.input} value={paymentModal.paymentMode} onChange={(event) => setPaymentModal((prev) => ({ ...prev, paymentMode: event.target.value }))}><option>Cash</option><option>Bank transfer</option><option>UPI</option><option>Cheque</option></select></div>
-              <div style={shell.field}><p style={shell.label}>Payment Date</p><input type="date" style={shell.input} value={paymentModal.paymentDate} onChange={(event) => setPaymentModal((prev) => ({ ...prev, paymentDate: event.target.value }))} /></div>
-              <div style={shell.field}><p style={shell.label}>Transaction / Ref No.</p><input style={shell.input} value={paymentModal.transactionRef} onChange={(event) => setPaymentModal((prev) => ({ ...prev, transactionRef: event.target.value }))} /></div>
+              <div style={shell.field}><p style={shell.label}>Payment Mode</p><select aria-label="Payment Mode" style={shell.input} value={paymentModal.paymentMode} onChange={(event) => setPaymentModal((prev) => ({ ...prev, paymentMode: event.target.value }))}><option>Cash</option><option>Bank transfer</option><option>UPI</option><option>Cheque</option></select></div>
+              <div style={shell.field}><p style={shell.label}>Payment Date</p><input aria-label="Payment Date" type="date" style={shell.input} value={paymentModal.paymentDate} onChange={(event) => setPaymentModal((prev) => ({ ...prev, paymentDate: event.target.value }))} /></div>
+              <div style={shell.field}><p style={shell.label}>Transaction / Ref No.</p><input aria-label="Transaction / Ref No." style={shell.input} value={paymentModal.transactionRef} onChange={(event) => setPaymentModal((prev) => ({ ...prev, transactionRef: event.target.value }))} /></div>
             </div>
-            <div style={shell.field}><p style={shell.label}>Remarks</p><textarea style={{ ...shell.input, minHeight: '70px' }} value={paymentModal.remarks} onChange={(event) => setPaymentModal((prev) => ({ ...prev, remarks: event.target.value }))} /></div></div>
+            <div style={shell.field}><p style={shell.label}>Remarks</p><textarea aria-label="Remarks" style={{ ...shell.input, minHeight: '70px' }} value={paymentModal.remarks} onChange={(event) => setPaymentModal((prev) => ({ ...prev, remarks: event.target.value }))} /></div></div>
             <div className="crm-modal-surface-footer" style={getModalActionStyle()}>
               <button data-modal-primary="true" type="button" style={{ ...shell.btn, ...shell.modalActionButton, width: screenWidth < 640 ? '100%' : 'auto' }} onClick={markPaid} disabled={busy}>Confirm Payment</button>
               <button type="button" style={{ ...shell.btnLight, ...shell.modalActionButton, width: screenWidth < 640 ? '100%' : 'auto' }} onClick={() => setPaymentModal((prev) => ({ ...prev, open: false, item: null }))}>Cancel</button>
             </div>
-          </div>
+          </CRMModal>
         </div>, document.body)
       ) : null}
 
       {adjustModal.open ? (
         createPortal(<div style={shell.modalBg}>
-          <div className="crm-modal-surface" role="dialog" aria-modal="true" style={getModalStyle()}>
-            <div className="crm-modal-surface-header"><div><h3 style={shell.panelTitle}><ShieldCheck size={16} /> Manual Salary Override</h3>
+          <CRMModal className="payroll-dialog" aria-labelledby="payroll-adjustment-title" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setAdjustModal((prev) => ({ ...prev, open: false, item: null })); }} style={getModalStyle()}>
+            <div className="crm-modal-surface-header"><div><h3 id="payroll-adjustment-title" style={shell.panelTitle}><ShieldCheck size={16} /> Manual Salary Override</h3>
             <p style={shell.sub}>Admin/HR can adjust salary with reason for audit log.</p></div><CRMModalCloseButton type="button" onClick={() => setAdjustModal((prev) => ({ ...prev, open: false, item: null }))} /></div>
             <div className="crm-modal-surface-body"><div style={{ ...shell.row, gridTemplateColumns: screenWidth < 640 ? '1fr' : 'repeat(4, minmax(0, 1fr))' }}>
-              <div style={shell.field}><p style={shell.label}>Payroll Status</p><select style={shell.input} value={adjustModal.payrollStatus} onChange={(event) => setAdjustModal((prev) => ({ ...prev, payrollStatus: event.target.value }))}><option value="Draft">Draft</option><option value="Generated">Generated</option><option value="Hold">Hold</option></select></div>
-              <div style={shell.field}><p style={shell.label}>Manual Adjustment Amount (+/-)</p><input type="number" style={shell.input} value={adjustModal.manualAdjustmentAmount} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualAdjustmentAmount: event.target.value }))} /></div>
-              <div style={shell.field}><p style={shell.label}>Override Net Salary</p><input type="number" style={shell.input} value={adjustModal.overrideNetSalary} onChange={(event) => setAdjustModal((prev) => ({ ...prev, overrideNetSalary: event.target.value }))} /></div>
-              <div style={shell.field}><p style={shell.label}>Override Mode</p><select style={shell.input} value={adjustModal.manualOverrideEnabled ? 'yes' : 'no'} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualOverrideEnabled: event.target.value === 'yes' }))}><option value="no">Adjustment Mode</option><option value="yes">Absolute Override Net</option></select></div>
+              <div style={shell.field}><p style={shell.label}>Payroll Status</p><select aria-label="Payroll Status" style={shell.input} value={adjustModal.payrollStatus} onChange={(event) => setAdjustModal((prev) => ({ ...prev, payrollStatus: event.target.value }))}><option value="Draft">Draft</option><option value="Generated">Generated</option><option value="Hold">Hold</option></select></div>
+              <div style={shell.field}><p style={shell.label}>Manual Adjustment Amount (+/-)</p><input aria-label="Manual Adjustment Amount (+/-)" type="number" style={shell.input} value={adjustModal.manualAdjustmentAmount} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualAdjustmentAmount: event.target.value }))} /></div>
+              <div style={shell.field}><p style={shell.label}>Override Net Salary</p><input aria-label="Override Net Salary" type="number" style={shell.input} value={adjustModal.overrideNetSalary} onChange={(event) => setAdjustModal((prev) => ({ ...prev, overrideNetSalary: event.target.value }))} /></div>
+              <div style={shell.field}><p style={shell.label}>Override Mode</p><select aria-label="Override Mode" style={shell.input} value={adjustModal.manualOverrideEnabled ? 'yes' : 'no'} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualOverrideEnabled: event.target.value === 'yes' }))}><option value="no">Adjustment Mode</option><option value="yes">Absolute Override Net</option></select></div>
             </div>
-            <div style={shell.field}><p style={shell.label}>Reason</p><textarea style={{ ...shell.input, minHeight: '72px' }} value={adjustModal.manualAdjustmentReason} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualAdjustmentReason: event.target.value }))} /></div></div>
+            <div style={shell.field}><p style={shell.label}>Reason</p><textarea aria-label="Reason" style={{ ...shell.input, minHeight: '72px' }} value={adjustModal.manualAdjustmentReason} onChange={(event) => setAdjustModal((prev) => ({ ...prev, manualAdjustmentReason: event.target.value }))} /></div></div>
             <div className="crm-modal-surface-footer" style={getModalActionStyle()}>
               <button data-modal-primary="true" type="button" style={{ ...shell.btn, ...shell.modalActionButton, width: screenWidth < 640 ? '100%' : 'auto' }} onClick={saveAdjustment} disabled={busy}>Save Adjustment</button>
               <button type="button" style={{ ...shell.btnLight, ...shell.modalActionButton, width: screenWidth < 640 ? '100%' : 'auto' }} onClick={() => setAdjustModal((prev) => ({ ...prev, open: false, item: null }))}>Cancel</button>
             </div>
-          </div>
+          </CRMModal>
         </div>, document.body)
       ) : null}
 

@@ -1,5 +1,12 @@
+import '../../styles/settingsPresentation.css';
+import { PageHeaderTitle } from '../../components/ui/PageHeader';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { ResponsiveFormGrid } from '../../components/ui/PortalPrimitives';
+import AppInput from '../../components/ui/AppInput';
+import AppSelect from '../../components/ui/AppSelect';
+import AppButton from '../../components/ui/AppButton';
+import { CRMFormActions } from '../../components/ui/CRMForm';
 import { PHONE_VALIDATION_ERROR, isValidIndianMobileNumber, normalizeIndianMobileNumber } from '../../utils/phone';
 import { getPortalUserName } from '../../utils/portalAuth';
 
@@ -124,29 +131,25 @@ export default function WhatsAppSettings() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: '10px' }}>
-      <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#0f172a' }}>WhatsApp API Settings</h2>
-      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '12px', padding: '12px', display: 'grid', gap: '10px' }}>
-        <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>API Base URL<input value={form.apiBaseUrl} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, apiBaseUrl: e.target.value }))} style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }} /></label>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>Phone Number<input value={form.phoneNumber} autoComplete="off" inputMode="numeric" onChange={(e) => setForm((p) => ({ ...p, phoneNumber: normalizeIndianMobileNumber(e.target.value) }))} style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }} /></label>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>Instance ID<input value={form.instanceId} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, instanceId: e.target.value }))} style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }} /></label>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>
-            Access Token
-            <input
-              value={form.accessToken}
-              autoComplete="off"
-              placeholder={form.accessTokenMasked ? 'Leave blank to keep the saved token' : 'Enter access token'}
-              onChange={(e) => setForm((p) => ({ ...p, accessToken: e.target.value }))}
-              style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }}
-            />
-            {form.accessTokenMasked ? (
-              <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 700 }}>Current token: {form.accessTokenMasked}</span>
-            ) : null}
-          </label>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>Provider Type<select value={form.providerType} onChange={(e) => setForm((p) => ({ ...p, providerType: e.target.value }))} style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }}><option value="deropo">Deropo</option><option value="custom">Custom</option><option value="meta">Meta Graph</option></select></label>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '12px', fontWeight: 700 }}>Test Number<input value={form.testNumber} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, testNumber: e.target.value }))} style={{ minHeight: '38px', border: '1px solid #d1d5db', borderRadius: '8px', padding: '0 11px' }} /></label>
-        </div>
+    <section className="integration-settings" style={{ display: 'grid', gap: '10px' }}>
+      <PageHeaderTitle title="WhatsApp API Settings" />
+      <form className="crm-inline-form crm-form-surface" onSubmit={save} style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '12px', padding: '12px', display: 'grid', gap: '10px' }}>
+        <ResponsiveFormGrid className="integration-grid">
+          <AppInput label="API Base URL" value={form.apiBaseUrl} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, apiBaseUrl: e.target.value }))} />
+          <AppInput label="Phone Number" value={form.phoneNumber} autoComplete="off" inputMode="numeric" onChange={(e) => setForm((p) => ({ ...p, phoneNumber: normalizeIndianMobileNumber(e.target.value) }))} />
+          <AppInput label="Instance ID" value={form.instanceId} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, instanceId: e.target.value }))} />
+          <AppInput
+            label="Access Token"
+            type="password"
+            value={form.accessToken}
+            autoComplete="off"
+            placeholder={form.accessTokenMasked ? 'Leave blank to keep the saved token' : 'Enter access token'}
+            onChange={(e) => setForm((p) => ({ ...p, accessToken: e.target.value }))}
+            helper={form.accessTokenMasked ? 'A token is saved.' : undefined}
+          />
+          <AppSelect label="Provider Type" value={form.providerType} onChange={(e) => setForm((p) => ({ ...p, providerType: e.target.value }))}><option value="deropo">Deropo</option><option value="custom">Custom</option><option value="meta">Meta Graph</option></AppSelect>
+          <AppInput label="Test Number" value={form.testNumber} autoComplete="off" onChange={(e) => setForm((p) => ({ ...p, testNumber: e.target.value }))} />
+        </ResponsiveFormGrid>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '12px' }}><input type="checkbox" checked={form.active} onChange={(e) => setForm((p) => ({ ...p, active: e.target.checked }))} /> Active</label>
         <p style={{
           margin: 0,
@@ -162,11 +165,11 @@ export default function WhatsAppSettings() {
           {diagnostic.text}
         </p>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button data-modal-primary="true" type="submit" disabled={busy} style={{ minHeight: '36px', borderRadius: '8px', border: 'none', background: 'var(--color-primary)', color: '#fff', padding: '0 14px', fontWeight: 700, fontSize: '12px' }}>Save Settings</button>
-          <button type="button" onClick={sendTest} disabled={busy} style={{ minHeight: '36px', borderRadius: '8px', border: '1px solid var(--brand-border-color)', background: 'var(--color-primary-light)', color: 'var(--brand-ink)', padding: '0 14px', fontWeight: 700, fontSize: '12px' }}>Test Connection</button>
-        </div>
-        {status ? <p style={{ margin: 0, fontSize: '12px', color: '#334155', fontWeight: 700 }}>{status}</p> : null}
+        <CRMFormActions className="portal-page-actions" style={{ justifyContent: 'flex-start' }}>
+          <AppButton data-modal-primary="true" type="submit" disabled={busy} variant="primary" style={{ minHeight: 'var(--portal-touch-target, 44px)' }}>Save Settings</AppButton>
+          <AppButton type="button" onClick={sendTest} disabled={busy} variant="outline" style={{ minHeight: 'var(--portal-touch-target, 44px)' }}>Test Connection</AppButton>
+        </CRMFormActions>
+        {status ? <p role="status" style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 }}>{status}</p> : null}
       </form>
     </section>
   );

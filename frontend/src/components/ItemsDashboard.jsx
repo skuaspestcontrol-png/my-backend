@@ -1,3 +1,7 @@
+import '../styles/inventoryPresentation.css';
+import AppButton from './ui/AppButton';
+import { PageHeaderTitle } from './ui/PageHeader';
+import { TablePagination, TableViewport } from './ui/PortalPrimitives';
 import { formatRupees } from '../utils/currencyDisplay';
 import { CRMFormModal, CRMFormStep, CRMFormReview } from './ui/CRMFormWizard';
 import { CRMFormField } from './ui/CRMForm';
@@ -7,7 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CRMModalCloseButton } from './ui/CRMForm';
 import axios from 'axios';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, Settings, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, Settings, X } from 'lucide-react';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useColumnResize from './table/useColumnResize';
 import SortChevronIcon from './ui/SortChevronIcon';
@@ -15,7 +19,6 @@ import SortChevronIcon from './ui/SortChevronIcon';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const ITEMS_PER_PAGE = 20;
 const VISIBLE_COLUMNS_STORAGE_KEY = 'items_visible_columns_v2';
-const ITEMS_DASHBOARD_CACHE_KEY = 'items_dashboard_cache_v1';
 const ITEMS_SORT_STORAGE_KEY = 'items_sort_direction_v1';
 
 const columns = [
@@ -454,31 +457,8 @@ const shell = {
 
 const formatINR = formatRupees;
 
-const readItemsDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(ITEMS_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const mergeItemsDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readItemsDashboardCache() || {};
-    window.sessionStorage.setItem(ITEMS_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Cache is a best-effort performance hint.
-  }
-};
-
 export default function ItemsDashboard() {
-  const [cachedDashboard] = useState(() => readItemsDashboardCache());
-  const [items, setItems] = useState(() => Array.isArray(cachedDashboard?.items) ? cachedDashboard.items : []);
+  const [items, setItems] = useState([]);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [selectedIds, setSelectedIds] = useState([]);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -566,10 +546,9 @@ export default function ItemsDashboard() {
         const nextItems = Array.isArray(res.data) ? res.data : [];
         setItems(nextItems);
         if (!options.preserveSelection) setSelectedIds([]);
-        mergeItemsDashboardCache({ items: nextItems });
       } catch (error) {
         console.error('Failed to load items', error);
-        if (!options.preserveSelection && !cachedDashboard) {
+        if (!options.preserveSelection) {
           setItems([]);
           setSelectedIds([]);
         }
@@ -585,7 +564,7 @@ export default function ItemsDashboard() {
 
   useEffect(() => {
     loadItems({ preserveSelection: true });
-  }, [cachedDashboard]);
+  }, []);
 
   useAutoRefresh(() => loadItems({ preserveSelection: true }), { enabled: !showAddModal });
 
@@ -824,28 +803,17 @@ export default function ItemsDashboard() {
   const sectionSplitStyle = isMobile ? { ...shell.sectionSplit, gridTemplateColumns: '1fr' } : shell.sectionSplit;
   const sectionFieldsStyle = isMobile ? { ...shell.sectionFields, gridTemplateColumns: '1fr' } : shell.sectionFields;
   const modalFooterStyle = isMobile ? { ...shell.modalFooter, flexWrap: 'wrap' } : shell.modalFooter;
-  const titleStyle = isTiny ? { ...shell.title, fontSize: '24px' } : shell.title;
-  const buttonPrimaryStyle = isTiny ? { ...shell.buttonPrimary, padding: '8px 12px', fontSize: '13px' } : shell.buttonPrimary;
   const toolbarIconButtonStyle = isTiny ? { ...shell.customizeButton, width: '34px', height: '34px', minWidth: '34px', minHeight: '34px' } : shell.customizeButton;
   const modalHeaderStyle = isMobile ? { ...shell.modalHeader, minHeight: '56px', fontSize: '22px', padding: '12px 16px' } : shell.modalHeader;
   const paginationStyle = isMobile ? { ...shell.pagination, flexDirection: 'column', alignItems: 'stretch' } : shell.pagination;
   const paginationActionsStyle = isMobile ? { display: 'inline-flex', alignItems: 'center', gap: '8px', justifyContent: 'flex-end' } : { display: 'inline-flex', alignItems: 'center', gap: '8px' };
 
   return (
-    <section className="crm-page crm-section items-dashboard-page" style={{ ...shell.page, gap: 0 }}>
+    <section className="crm-page crm-section items-dashboard-page inventory-presentation" style={{ ...shell.page, gap: 0 }}>
       <div data-page-toolbar="true" style={topbarStyle}>
-        <div style={shell.titleWrap}>
-          <div style={shell.titleLine}>
-            <h1 style={titleStyle}>All Items</h1>
-            <ChevronDown size={20} color="var(--color-primary)" />
-          </div>
-          <span style={shell.toolLabel}>Item Master</span>
-        </div>
+        <PageHeaderTitle title="All Items" kind="stock" />
         <div style={topActionsStyle}>
-          <button type="button" style={buttonPrimaryStyle} onClick={openNewItemForm}>
-            <Plus size={18} />
-            New Item
-          </button>
+          <AppButton type="button" iconLeft={<Plus size={18} />} onClick={openNewItemForm}>New Item</AppButton>
           <div style={{ position: 'relative' }}>
             <button
               ref={moreMenuButtonRef}
@@ -914,12 +882,12 @@ export default function ItemsDashboard() {
         </div>
       </div>
 
-      <div style={shell.tableWrap}>
-        <table style={tableStyle}>
+      <TableViewport label="Item Master records" style={shell.tableWrap}>
+        <table className="portal-data-table" style={tableStyle}>
           <thead>
             <tr>
               <th style={{ ...shell.headCell, ...shell.checkboxWrap }}>
-                <input type="checkbox" style={shell.checkbox} checked={isAllSelected} onChange={toggleSelectAll} />
+                <input type="checkbox" aria-label="Select all items on this page" style={shell.checkbox} checked={isAllSelected} onChange={toggleSelectAll} />
               </th>
               {visibleColumnDefs.map((column) => (
                 <th key={column.key} style={{ ...shell.headCell, ...getColumnStyle(column.key) }}>
@@ -932,7 +900,7 @@ export default function ItemsDashboard() {
                         aria-label={`Sort name ${nameSortDirection === 'asc' ? 'descending' : 'ascending'}`}
                       >
                         <span>{column.label}</span>
-                        <SortChevronIcon size={14} color="#111827" />
+                        <SortChevronIcon size={14} color="var(--text-primary)" />
                       </button>
                     ) : (
                       <span>{column.label}</span>
@@ -948,6 +916,7 @@ export default function ItemsDashboard() {
                 <td style={{ ...shell.cell, ...shell.checkboxWrap }}>
                   <input
                     type="checkbox"
+                    aria-label={`Select ${item.name || 'item'}`}
                     style={shell.checkbox}
                     checked={selectedIds.includes(item._id)}
                     onChange={() => toggleSelectOne(item._id)}
@@ -966,18 +935,23 @@ export default function ItemsDashboard() {
                           }
                         : { ...shell.cell, ...getColumnStyle(column.key) }
                     }
-                    onClick={column.key === 'name' ? () => item._id && setSelectedIds([item._id]) : undefined}
-                    onDoubleClick={column.key === 'name' ? () => openEditItem(item) : undefined}
-                    title={column.key === 'name' ? 'Double-click to edit' : undefined}
                   >
-                    {handleCellValue(item, column.key)}
+                    {column.key === 'name' ? (
+                      <button type="button" className="inventory-name-action" onClick={() => item._id && setSelectedIds([item._id])} onDoubleClick={() => openEditItem(item)} onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          openEditItem(item);
+                        }
+                      }} title="Select, or double-click to edit">{handleCellValue(item, column.key)}</button>
+                    ) : handleCellValue(item, column.key)}
                   </td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
-        <div style={paginationStyle}>
+      </TableViewport>
+      <TablePagination style={paginationStyle}>
           <div style={shell.paginationInfo}>{paginationText}</div>
           <div style={paginationActionsStyle}>
             <button
@@ -1001,19 +975,18 @@ export default function ItemsDashboard() {
               <ChevronRight size={16} />
             </button>
           </div>
-        </div>
-      </div>
+      </TablePagination>
 
       {showAddModal ? createPortal(
         <div style={shell.modalOverlay}>
-          <CRMFormModal className="crm-four-wizard item-form-wizard" style={modalStyle}
+          <CRMFormModal className="crm-four-wizard item-form-wizard inventory-item-dialog" style={modalStyle}
  title={editingItemId ? 'Edit Item' : 'New Item'} subtitle="Manage item and service information." icon={Package}
  onClose={() => {
                   setShowAddModal(false);
                   setEditingItemId(null);
                   setSaveError('');
                   setForm(emptyForm);
-                }} onSubmit={handleAddItem} validateStep={validateWizardStep} busy={isSaving} error={saveError} trackSubmission inlineErrors associateLabels dirtyKey={JSON.stringify(form)}
+                }} onSubmit={handleAddItem} validateStep={validateWizardStep} busy={isSaving} error={saveError} trackSubmission inlineErrors associateLabels closeOnEscape dirtyKey={JSON.stringify(form)}
  cancelAction={<button
                 type="button"
                 style={shell.cancelButton}

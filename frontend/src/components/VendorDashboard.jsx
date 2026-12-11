@@ -1,3 +1,5 @@
+import AppButton from './ui/AppButton';
+import '../styles/purchasePresentation.css';
 import { PageHeaderTitle } from './ui/PageHeader';
 import { Building2 } from 'lucide-react';
 import AppCard from './ui/AppCard';
@@ -17,7 +19,6 @@ import { PHONE_VALIDATION_ERROR, normalizeIndianMobileNumber } from '../utils/ph
 import { theme } from '../styles/theme';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const VENDOR_DASHBOARD_CACHE_KEY = 'vendor_dashboard_cache_v1';
 const VENDOR_VISIBLE_COLUMNS_KEY = 'vendor_dashboard_visible_columns_v1';
 const gstinRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/;
 const indiaStates = [
@@ -167,18 +168,6 @@ const toTenDigitNumber = normalizeIndianMobileNumber;
 const toSixDigitPincode = (value) => String(value || '').replace(/\D+/g, '').slice(0, 6);
 const isValidPincode = (value) => !value || /^\d{6}$/.test(value);
 
-const readVendorDashboardCache = () => {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.sessionStorage.getItem(VENDOR_DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
 const readVendorVisibleColumns = () => {
   try {
     if (typeof window === 'undefined') return vendorColumns;
@@ -203,19 +192,8 @@ const writeVendorVisibleColumns = (columns) => {
   }
 };
 
-const mergeVendorDashboardCache = (patch) => {
-  try {
-    if (typeof window === 'undefined') return;
-    const current = readVendorDashboardCache() || {};
-    window.sessionStorage.setItem(VENDOR_DASHBOARD_CACHE_KEY, JSON.stringify({ ...current, ...patch }));
-  } catch {
-    // Best effort only.
-  }
-};
-
 export default function VendorDashboard() {
-  const [cachedDashboard] = useState(() => readVendorDashboardCache());
-  const [vendors, setVendors] = useState(() => Array.isArray(cachedDashboard?.vendors) ? cachedDashboard.vendors : []);
+  const [vendors, setVendors] = useState([]);
   const [visibleColumns, setVisibleColumns] = useState(() => readVendorVisibleColumns());
   const [showModal, setShowModal] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
@@ -236,10 +214,9 @@ export default function VendorDashboard() {
       const res = await axios.get(`${API_BASE_URL}/api/vendors`);
       const nextVendors = Array.isArray(res.data) ? res.data : [];
       setVendors(nextVendors);
-      mergeVendorDashboardCache({ vendors: nextVendors });
     } catch (error) {
       console.error('Failed to load vendors', error);
-      if (!options.silent && !cachedDashboard) setVendors([]);
+      if (!options.silent) setVendors([]);
     }
     })();
     loadRequestRef.current = request;
@@ -251,11 +228,11 @@ export default function VendorDashboard() {
   };
 
   useEffect(() => {
-    loadVendors({ silent: Boolean(cachedDashboard) });
+    loadVendors({});
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [cachedDashboard]);
+  }, []);
 
   useAutoRefresh(() => loadVendors({ silent: true }), { enabled: !showModal });
 
@@ -438,13 +415,11 @@ export default function VendorDashboard() {
   };
 
   return (
-    <section className="vendor-dashboard-page glass-content glass-finance-content glass-refined" style={shell.page}>
+    <section className="vendor-dashboard-page purchase-presentation glass-content glass-finance-content glass-refined" style={shell.page}>
       <div className="portal-page-toolbar glass-header" style={shell.topbar}>
         <PageHeaderTitle title="Vendors Dashboard" subtitle="Manage vendor details, contacts and billing addresses." icon={Building2} />
         <div className="glass-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="glass-primary-action" style={shell.buttonPrimary} onClick={openNew}>
-            + New Vendor
-          </button>
+          <AppButton type="button" onClick={openNew}>New Vendor</AppButton>
 
         </div>
       </div>
@@ -523,8 +498,8 @@ export default function VendorDashboard() {
                 })}
                 <td style={cellStyle('actions', 'left')}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-start' }}>
-                    <button type="button" className="vendor-table-icon-btn" style={shell.iconBtn} onClick={() => openEdit(vendor)} aria-label="Edit vendor" title="Edit vendor"><Pencil size={15} strokeWidth={2.25} /></button>
-                    <button type="button" className="vendor-table-icon-btn" style={shell.iconBtn} onClick={() => deleteVendor(vendor._id)} aria-label="Delete vendor" title="Delete vendor"><Trash2 size={15} strokeWidth={2.25} /></button>
+                    <button type="button" className="vendor-table-icon-btn" style={shell.iconBtn} onClick={() => openEdit(vendor)} aria-label={`Edit vendor ${vendor.companyName || ''}`} title="Edit vendor"><Pencil size={15} strokeWidth={2.25} /></button>
+                    <button type="button" className="vendor-table-icon-btn" style={shell.iconBtn} onClick={() => deleteVendor(vendor._id)} aria-label={`Delete vendor ${vendor.companyName || ''}`} title="Delete vendor"><Trash2 size={15} strokeWidth={2.25} /></button>
                   </div>
                 </td>
               </tr>
@@ -540,7 +515,12 @@ export default function VendorDashboard() {
 
       {showModal ? createPortal(
         <div style={modalOverlayStyle} onClick={closeModal}>
-          <CRMModal as="form" aria-labelledby="vendor-dialog-title" className="vendor-modal-surface glass-dialog glass-refined-dialog" style={modalStyle} onSubmit={saveVendor} onClick={(event) => event.stopPropagation()}>
+          <CRMModal as="form" aria-labelledby="vendor-dialog-title" className="vendor-modal-surface glass-dialog glass-refined-dialog purchase-dialog" style={modalStyle} onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isSaving) {
+              event.stopPropagation();
+              closeModal();
+            }
+          }} onSubmit={saveVendor} onClick={(event) => event.stopPropagation()}>
             <div className="crm-modal-surface-header glass-dialog-header" style={modalHeaderStyle}>
               <h3 id="vendor-dialog-title" style={shell.modalTitle}>{editingId ? 'Edit Vendor' : 'New Vendor'}</h3>
               <CRMModalCloseButton type="button" style={shell.closeBtn} onClick={closeModal} />
@@ -564,7 +544,7 @@ export default function VendorDashboard() {
                         disabled={form.whatsappSameAsMobile}
                         onChange={(e) => updateWhatsappNumber(e.target.value)}
                       />
-                      <label style={{ fontSize: '11px', color: '#334155', whiteSpace: 'nowrap' }}>
+                      <label style={{ fontSize: '11px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                         <input
                           type="checkbox"
                           checked={form.whatsappSameAsMobile}

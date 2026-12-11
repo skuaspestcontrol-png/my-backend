@@ -1,0 +1,51 @@
+.purchase-presentation,
+.purchase-presentation > *,
+.purchase-presentation .portal-page-heading,
+.purchase-dialog .crm-modal-surface-body {
+  min-width: 0;
+}
+
+.purchase-presentation :is(button, input, select, textarea, [tabindex]):focus-visible,
+.purchase-dialog :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+.purchase-dialog input,
+.purchase-dialog select,
+.purchase-dialog textarea {
+  min-width: 0;
+}
+
+.purchase-dialog .purchase-line-controls {
+  min-width: 0;
+}
+
+.purchase-dialog .purchase-totals strong,
+.purchase-presentation .portal-data-table .money {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .purchase-presentation button:not([data-column-resize-handle]),
+  .purchase-dialog button,
+  html[data-theme] body :is(.purchase-presentation .crm-form-surface, .purchase-dialog.crm-modal-surface) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"]),
+  .purchase-presentation :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"]) {
+    min-height: 44px !important;
+    max-height: none !important;
+  }
+
+  .purchase-presentation button:not([data-column-resize-handle]),
+  .purchase-dialog button {
+    min-width: 44px !important;
+  }
+
+  .purchase-dialog .purchase-line-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .purchase-dialog .purchase-totals {
+    width: 100%;
+    min-width: 0;
+  }
+}

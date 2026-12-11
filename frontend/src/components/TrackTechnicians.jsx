@@ -1,3 +1,5 @@
+import { PageHeaderTitle } from './ui/PageHeader';
+import './OperationsPresentation.css';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
@@ -27,7 +29,6 @@ const EARTH_RADIUS_KM = 6371;
 const LIVE_MINUTES = 10;
 const STALE_MINUTES = 30;
 const MAX_FUTURE_CLOCK_SKEW_MINUTES = 5;
-const TRACK_TECHNICIANS_CACHE_KEY = 'track_technicians_ops_cache_v1';
 const TILE_SIZE = 256;
 // OSM requires a valid Referer; both map views set an explicit image referrerPolicy.
 const mapTileUrl = (zoom, x, y) => {
@@ -294,23 +295,6 @@ const routeMovementSegments = (points = [], summary = null) => {
     to: segment.points[1],
     distanceKm: segment.distanceKm,
   }));
-};
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(window.sessionStorage.getItem(TRACK_TECHNICIANS_CACHE_KEY) || 'null');
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const writeCache = (payload) => {
-  try {
-    window.sessionStorage.setItem(TRACK_TECHNICIANS_CACHE_KEY, JSON.stringify({ ...payload, cachedAt: Date.now() }));
-  } catch {
-    // Session cache is optional.
-  }
 };
 
 const getEmployeeCode = (entry = {}) => String(entry.empCode || entry.emp_code || entry.employeeCode || entry.employee_code || '').trim();
@@ -604,13 +588,12 @@ function RouteMap({ points = [], stops = [], summary = null }) {
 }
 
 export default function TrackTechnicians() {
-  const cached = useMemo(() => readCache(), []);
-  const [employees, setEmployees] = useState(cached?.employees || []);
-  const [liveItems, setLiveItems] = useState(cached?.liveItems || []);
-  const [status, setStatus] = useState(cached?.status || 'Loading technician operations...');
+  const [employees, setEmployees] = useState([]);
+  const [liveItems, setLiveItems] = useState([]);
+  const [status, setStatus] = useState('Loading technician operations...');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [selectedKey, setSelectedKey] = useState(cached?.selectedKey || '');
+  const [selectedKey, setSelectedKey] = useState('');
   const [routeDate, setRouteDate] = useState(todayInput());
   const [routePoints, setRoutePoints] = useState([]);
   const [routeSummary, setRouteSummary] = useState(null);
@@ -648,7 +631,6 @@ export default function TrackTechnicians() {
         setEmployees(nextEmployees);
         setLiveItems(nextLive);
         setStatus(`Updated ${formatDateTime(new Date().toISOString())}`);
-        writeCache({ employees: nextEmployees, liveItems: nextLive, selectedKey, status: 'Cached technician operations.' });
       } catch (error) {
         console.error('Failed to load technician tracking data', error);
         setStatus('Unable to load technician tracking data right now.');
@@ -742,20 +724,17 @@ export default function TrackTechnicians() {
   const alerts = technicians.map((tech) => tech.geofenceAlert ? { ...tech.geofenceAlert, key: tech.key } : null).filter(Boolean);
 
   return (
-    <section className="technician-tracking" style={styles.page}>
+    <section className="technician-tracking portal-operations portal-operations-tracking" style={styles.page}>
       <div data-page-toolbar="true" style={styles.header}>
-        <div>
-          <h2 style={styles.title}>Track Technicians</h2>
-          <p style={styles.sub}>{status}</p>
-        </div>
-        <div style={styles.toolbar}>
-          <label style={{ ...styles.control, display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 250 }}>
+        <PageHeaderTitle title="Track Technicians" subtitle={status} icon={MapPin} />
+        <div className="portal-operations-tracking-toolbar" style={styles.toolbar}>
+          <label style={{ ...styles.control, display: 'inline-flex', alignItems: 'center', gap: 8, width: 250, maxWidth: '100%' }}>
             <Search size={15} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search technician, job, customer" style={{ border: 0, outline: 0, background: 'transparent', color: 'inherit', fontWeight: 700, width: '100%' }} />
+            <input aria-label="Search technician, job, customer" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search technician, job, customer" style={{ border: 0, outline: 0, background: 'transparent', color: 'inherit', fontWeight: 700, width: '100%' }} />
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <Filter size={15} color="var(--text-secondary)" />
-            <select value={filter} onChange={(event) => setFilter(event.target.value)} style={styles.control}>
+            <select aria-label="Technician state" value={filter} onChange={(event) => setFilter(event.target.value)} style={styles.control}>
               <option value="all">All states</option>
               <option value="live">Live</option>
               <option value="stale">Stale</option>
@@ -766,7 +745,7 @@ export default function TrackTechnicians() {
               <option value="job-started">Job Started</option>
             </select>
           </label>
-          <button type="button" title="Refresh tracking" style={styles.iconButton} onClick={loadLive}>
+          <button type="button" aria-label="Refresh tracking" title="Refresh tracking" style={styles.iconButton} onClick={loadLive}>
             <RefreshCcw size={16} />
           </button>
         </div>
@@ -811,7 +790,7 @@ export default function TrackTechnicians() {
           <div style={styles.panelBody}>
             <div style={styles.list}>
               {filteredTechnicians.map((tech) => (
-                <button key={tech.key} type="button" style={{ ...styles.techRow, ...(selectedTech?.key === tech.key ? styles.techRowActive : {}) }} onClick={() => setSelectedKey(tech.key)}>
+                <button key={tech.key} type="button" aria-pressed={selectedTech?.key === tech.key} style={{ ...styles.techRow, ...(selectedTech?.key === tech.key ? styles.techRowActive : {}) }} onClick={() => setSelectedKey(tech.key)}>
                   <div style={styles.rowTop}>
                     <div>
                       <p style={styles.name}>{tech.name}</p>

@@ -1,3 +1,7 @@
+import '../../styles/administrationPresentation.css';
+import { PageHeaderTitle } from '../../components/ui/PageHeader';
+import { TableViewport } from '../../components/ui/PortalPrimitives';
+import StatusBadge from '../../components/ui/StatusBadge';
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { getPortalUserName } from '../../utils/portalAuth';
@@ -54,7 +58,7 @@ export default function EmailLogs() {
   const tableMinWidth = ['dateTime', 'sentBy', 'recipient', 'email', 'type', 'module', 'subject', 'body', 'attachment', 'status', 'response', 'action'].reduce((sum, key) => sum + (getColumnWidth(key) || 90), 0);
   const tableStyle = { width: '100%', borderCollapse: 'collapse', minWidth: `${Math.max(1380, tableMinWidth)}px`, tableLayout: 'fixed' };
   const headStyle = (key, align = 'left') => ({ textAlign: align, padding: '8px', fontSize: '11px', position: 'relative', width: `${getColumnWidth(key)}px`, minWidth: `${getColumnWidth(key)}px`, maxWidth: `${getColumnWidth(key)}px` });
-  const cellStyle = (key, align = 'left') => ({ padding: '8px', borderTop: '1px solid #f1f5f9', fontSize: '12px', position: 'relative', width: `${getColumnWidth(key)}px`, minWidth: `${getColumnWidth(key)}px`, maxWidth: `${getColumnWidth(key)}px`, textAlign: align });
+  const cellStyle = (key, align = 'left') => ({ padding: '8px', borderTop: '1px solid var(--border-soft)', fontSize: '12px', position: 'relative', width: `${getColumnWidth(key)}px`, minWidth: `${getColumnWidth(key)}px`, maxWidth: `${getColumnWidth(key)}px`, textAlign: align });
 
   const load = async () => {
     try {
@@ -84,10 +88,10 @@ export default function EmailLogs() {
   };
 
   return (
-    <section style={{ display: 'grid', gap: '10px' }}>
-      <h4 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#111827' }}>Email Logs</h4>
-      {status ? <p style={{ margin: 0, fontSize: '12px', color: '#334155', fontWeight: 700 }}>{status}</p> : null}
-      <div style={{ border: '1px solid var(--color-border)', background: '#fff', borderRadius: '14px', overflow: 'auto' }}>
+    <section className="administration-register" style={{ display: 'grid', gap: '10px' }}>
+      <PageHeaderTitle title="Email Logs" />
+      {status ? <p role="status" style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 700 }}>{status}</p> : null}
+      <TableViewport label="Email Logs records" style={{ border: '1px solid var(--color-border)', background: 'var(--surface-card)', borderRadius: '14px', overflow: 'auto' }}>
         <table style={tableStyle}>
           <colgroup>
             <col style={{ width: `${getColumnWidth('dateTime')}px` }} />
@@ -131,18 +135,18 @@ export default function EmailLogs() {
                 <td style={cellStyle('subject')}>{row.subject || '-'}</td>
                 <td style={{ ...cellStyle('body'), maxWidth: `${getColumnWidth('body')}px`, whiteSpace: 'pre-wrap' }}>{row.body || '-'}</td>
                 <td style={cellStyle('attachment', 'center')}>{row.attachmentUrl ? <a href={row.attachmentUrl} target="_blank" rel="noreferrer">Open</a> : '-'}</td>
-                <td style={{ ...cellStyle('status', 'center'), fontWeight: 800, color: row.status === 'sent' ? '#166534' : row.status === 'failed' ? '#b91c1c' : '#334155' }}>{String(row.status || '').toUpperCase()}</td>
+                <td style={cellStyle('status', 'center')}><StatusBadge status={row.status === 'sent' ? 'active' : row.status === 'failed' ? 'danger' : 'neutral'}>{String(row.status || '—').toUpperCase()}</StatusBadge></td>
                 <td style={{ ...cellStyle('response'), maxWidth: `${getColumnWidth('response')}px`, whiteSpace: 'pre-wrap' }}>{row.errorMessage || JSON.stringify(row.providerResponse || {})}</td>
                 <td style={cellStyle('action', 'center')}>
                   {row.status === 'failed' ? (
-                    <button type="button" onClick={() => retry(row.id)} disabled={retryBusyId === row.id} style={{ minHeight: '30px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', padding: '0 10px', fontWeight: 700, fontSize: '12px' }}>{retryBusyId === row.id ? 'Retrying...' : 'Retry'}</button>
+                    <button type="button" aria-label={`Retry email for ${row.recipientName || "recipient"}`} onClick={() => retry(row.id)} disabled={retryBusyId === row.id} style={{ minHeight: '30px', borderRadius: '8px', border: '1px solid var(--border-soft)', background: 'var(--surface-card)', color: 'var(--text-primary)', padding: '0 10px', fontWeight: 700, fontSize: '12px' }}>{retryBusyId === row.id ? 'Retrying...' : 'Retry'}</button>
                   ) : '—'}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </TableViewport>
     </section>
   );
 }

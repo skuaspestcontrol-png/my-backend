@@ -394,7 +394,7 @@ export default function SalesTargets() {
   };
 
   return (
-    <div className="crm-page sales-performance-page sales-targets-page glass-content glass-sales-content" style={pageGridStyle}>
+    <div className="crm-page sales-customer-page sales-performance-page sales-targets-page glass-content glass-sales-content" style={pageGridStyle}>
       <div className="glass-header glass-sales-header-frame"><PageHeader
         icon={GlassIcons.Target}
         title="Targets"
@@ -449,7 +449,7 @@ export default function SalesTargets() {
 
       <AppCard className="glass-surface glass-register-panel" bodyStyle={{ padding: 0 }} title="Yearly Target Rollup" style={{ width: '100%', minWidth: 0 }}>
         {yearlySummaryRows.length ? (
-          <div className="crm-scroll-table glass-register-scroll" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <div className="crm-scroll-table glass-register-scroll sales-table-scroll" role="region" aria-label="Yearly target rollup" tabIndex={0} style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
             <table className="table-clean portal-data-table sales-targets-table sales-performance-table" style={yearlyTableStyle}>
               <colgroup>
                 {yearlyColumns.map((column) => <col key={column.key} style={{ width: `${yearlyCellWidths[column.key]}px` }} />)}
@@ -517,7 +517,7 @@ export default function SalesTargets() {
         {loading ? (
           <div style={{ display: 'grid', placeItems: 'center', minHeight: 180 }}><LoadingSpinner size={26} /></div>
         ) : safeRows(targets).length ? (
-          <div className="crm-scroll-table glass-register-scroll" style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <div className="crm-scroll-table glass-register-scroll sales-table-scroll" role="region" aria-label="Target records" tabIndex={0} style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
             <table className="table-clean portal-data-table sales-targets-table sales-performance-table" style={targetTableStyle}>
               <colgroup>
                 {targetColumns.map((column) => <col key={column.key} style={{ width: `${targetCellWidths[column.key]}px` }} />)}

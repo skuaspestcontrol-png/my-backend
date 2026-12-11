@@ -8,4 +8,4 @@ export { default as ActionButton } from './AppButton';
 export { default as ActionMenu } from './ActionMenu';
 export { default as StatusBadge } from './StatusBadge';
 export { default as EmptyState } from './EmptyState';
-export { SummaryCardGrid, FilterBar, TablePagination, ResponsiveFormGrid, LoadingState, ErrorState, ConfirmDialog } from './PortalPrimitives';
+export { SectionHeader, FormField, TableViewport, TableToolbar, TabBar, SummaryCardGrid, FilterBar, TablePagination, ResponsiveFormGrid, LoadingState, ErrorState, ConfirmDialog } from './PortalPrimitives';

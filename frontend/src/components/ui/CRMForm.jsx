@@ -5,13 +5,16 @@ import '../../styles/crmForm.css';
 const classes = (...values) => values.filter(Boolean).join(' ');
 
 // Opt-in primitives: callers retain form values, validation, save/close handlers and Escape policy.
-export function CRMModal({ as: Element = 'div', children, className, onKeyDown, ...props }) {
+export function CRMModal({ as: Element = 'div', children, className, onKeyDown, fallbackFocusRef, ...props }) {
   const ref = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
     ref.current?.querySelector('.skuas-modal-close')?.focus();
-    return () => { if (previous?.isConnected) previous.focus?.(); };
-  }, []);
+    return () => {
+      const target = previous?.isConnected && previous !== document.body ? previous : fallbackFocusRef?.current;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    };
+  }, [fallbackFocusRef]);
   const handleKeyDown = (event) => {
     onKeyDown?.(event);
     if (event.defaultPrevented || event.key !== 'Tab') return;

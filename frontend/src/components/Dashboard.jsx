@@ -1,3 +1,5 @@
+import '../styles/dashboardPresentation.css';
+import { SectionHeader } from './ui/PortalPrimitives';
 import SalesTeamComboChart from './dashboard/SalesTeamComboChart';
 import DashboardPeriodControls from './dashboard/DashboardPeriodControls';
 import { PageHeaderTitle } from './ui/PageHeader';
@@ -46,45 +48,6 @@ function MobileDashboardTooltip({ active, payload, label }) {
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const DASHBOARD_CACHE_KEY = 'skuasmaster-dashboard-cache-v1';
-
-const readDashboardCache = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(DASHBOARD_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      summary: parsed.summary || null,
-    settings: parsed.settings || {},
-    invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
-    vendorBills: Array.isArray(parsed.vendorBills) ? parsed.vendorBills : [],
-    leads: Array.isArray(parsed.leads) ? parsed.leads : [],
-    paymentReceiveds: Array.isArray(parsed.paymentReceiveds) ? parsed.paymentReceiveds : [],
-    updatedAt: Number(parsed.updatedAt || 0) || 0
-  };
-  } catch (_error) {
-    return null;
-  }
-};
-
-const writeDashboardCache = (snapshot = {}) => {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify({
-      summary: snapshot.summary || null,
-      settings: snapshot.settings || {},
-      invoices: Array.isArray(snapshot.invoices) ? snapshot.invoices : [],
-      vendorBills: Array.isArray(snapshot.vendorBills) ? snapshot.vendorBills : [],
-      leads: Array.isArray(snapshot.leads) ? snapshot.leads : [],
-      paymentReceiveds: Array.isArray(snapshot.paymentReceiveds) ? snapshot.paymentReceiveds : [],
-      updatedAt: Date.now()
-    }));
-  } catch (_error) {
-    // Ignore storage failures so the dashboard still works in restricted environments.
-  }
-};
 
 // Presentation tokens stay local to the Main Dashboard.
 const shell = {
@@ -152,12 +115,11 @@ export default function Dashboard() {
       ? 'light'
       : document.documentElement.dataset.theme || loadPortalTheme()
   ));
-  const cachedDashboardState = useMemo(() => readDashboardCache(), []);
-  const [summary, setSummary] = useState(() => cachedDashboardState?.summary || null);
-  const [settings, setSettings] = useState(() => cachedDashboardState?.settings || {});
-  const [invoices, setInvoices] = useState(() => cachedDashboardState?.invoices || []);
-  const [vendorBills, setVendorBills] = useState(() => cachedDashboardState?.vendorBills || []);
-  const [leads, setLeads] = useState(() => cachedDashboardState?.leads || []);
+  const [summary, setSummary] = useState(null);
+  const [settings, setSettings] = useState({});
+  const [invoices, setInvoices] = useState([]);
+  const [vendorBills, setVendorBills] = useState([]);
+  const [leads, setLeads] = useState([]);
   const [salesPerformanceSummary, setSalesPerformanceSummary] = useState(null);
   const [salesPerformanceData, setSalesPerformanceData] = useState(null);
   const [salesPerformanceLoading, setSalesPerformanceLoading] = useState(true);
@@ -179,12 +141,17 @@ export default function Dashboard() {
       dashboardLoadingRef.current = true;
       try {
         const stamp = Date.now();
-        const summaryPromise = axios.get(`${API_BASE_URL}/api/dashboard/summary`, { params: { _: stamp } }).catch(() => ({ data: null }));
-        const settingsPromise = axios.get(`${API_BASE_URL}/api/settings`, { params: { _: stamp } }).catch(() => ({ data: {} }));
+        const withFallback = (request, fallback, clear) => request.catch((error) => {
+          if (active && error.response?.status === 403) clear();
+          return { data: fallback };
+        });
+        const read = (endpoint) => axios.get(`${API_BASE_URL}/api/${endpoint}`, { params: { _: stamp } });
+        const summaryPromise = withFallback(read('dashboard/summary'), null, () => setSummary(null));
+        const settingsPromise = withFallback(read('settings'), {}, () => setSettings({}));
         const supportPromise = Promise.all([
-          axios.get(`${API_BASE_URL}/api/invoices`, { params: { _: stamp } }).catch(() => ({ data: [] })),
-          axios.get(`${API_BASE_URL}/api/vendor-bills`, { params: { _: stamp } }).catch(() => ({ data: [] })),
-          axios.get(`${API_BASE_URL}/api/leads`, { params: { _: stamp } }).catch(() => ({ data: [] }))
+          withFallback(read('invoices'), [], () => setInvoices([])),
+          withFallback(read('vendor-bills'), [], () => setVendorBills([])),
+          withFallback(read('leads'), [], () => setLeads([]))
         ]);
 
         const [summaryRes, settingsRes] = await Promise.all([summaryPromise, settingsPromise]);
@@ -201,13 +168,6 @@ export default function Dashboard() {
         setInvoices(nextInvoices);
         setVendorBills(nextVendorBills);
         setLeads(nextLeads);
-        writeDashboardCache({
-          summary: summaryRes?.data || null,
-          settings: settingsRes.data || {},
-          invoices: nextInvoices,
-          vendorBills: nextVendorBills,
-          leads: nextLeads
-        });
       } catch (error) {
         if (!active) return;
         console.error('Dashboard load failed', error);
@@ -848,7 +808,7 @@ export default function Dashboard() {
             onYearChange={(year) => setMonthlyPeriod((period) => ({ ...period, year: Number(year) }))} />
       </section>
 
-      <section className="stats-grid dashboard-grid">
+      <section className="stats-grid dashboard-grid" aria-label="Business totals">
         <div className="portal-metric-card dashboard-metric-card">
           <div className="dashboard-metric-heading"><p style={metricLabelStyle}>Leads</p><span className="dashboard-icon dashboard-icon-purple"><Users size={20} /></span></div>
           <p className="dashboard-kpi-value" style={metricValueStyle}>{topCards.leadsCount}</p>
@@ -942,10 +902,10 @@ export default function Dashboard() {
 
       </div>
 
-      <section className="dashboard-chart-grid">
+      <section className="dashboard-chart-grid" aria-label="Business performance charts">
         <article className="dashboard-panel">
           <div className="dashboard-panel-header" style={shell.sourceHeader}>
-            <h2 style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-blue"><Users size={22} /></span>Lead Pipeline</h2>
+            <SectionHeader style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-blue"><Users size={22} /></span>Lead Pipeline</SectionHeader>
             <select
               value={selectedContractYear}
               onChange={(event) => setSelectedContractYear(event.target.value)}
@@ -959,7 +919,7 @@ export default function Dashboard() {
           </div>
           <div className="dashboard-pipeline-body" style={{ padding: '18px 18px 20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 1 }}>
             <div className="dashboard-funnel-layout">
-              <div className="dashboard-funnel-chart" aria-label="Lead pipeline funnel">
+              <div className="dashboard-funnel-chart" role="group" aria-label="Lead pipeline funnel">
                 {leadFunnelRows.some((row) => row.value > 0) ? (
                   <ResponsiveContainer width="100%" height={210}>
                     <FunnelChart margin={{ top: 8, right: 4, bottom: 8, left: 4 }}>
@@ -1000,7 +960,7 @@ export default function Dashboard() {
 
         <article className="dashboard-panel">
           <div className="dashboard-panel-header" style={shell.sourceHeader}>
-            <h2 style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-green"><ChartNoAxesColumnIncreasing size={22} /></span>Income and Expense</h2>
+            <SectionHeader style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-green"><ChartNoAxesColumnIncreasing size={22} /></span>Income and Expense</SectionHeader>
             <select
               value={selectedContractYear}
               onChange={(event) => setSelectedContractYear(event.target.value)}
@@ -1029,7 +989,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="dashboard-income-chart">
+            <div className="dashboard-income-chart" role="group" aria-label="Monthly income and expense chart">
               <div style={{ minWidth: 0 }}>
                 <ResponsiveContainer width="100%" height={isMobile ? 220 : 280}>
                   <BarChart data={incomeExpenseChartData} margin={isMobile ? mobileChartMargin : getChartMargin({ mobile: isMobile })} barGap={3} barCategoryGap="18%">
@@ -1049,7 +1009,7 @@ export default function Dashboard() {
 
         <article className="dashboard-panel">
           <div className="dashboard-panel-header" style={shell.sourceHeader}>
-            <h2 style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-blue"><Megaphone size={22} /></span>Lead Sources</h2>
+            <SectionHeader style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-blue"><Megaphone size={22} /></span>Lead Sources</SectionHeader>
             <span style={shell.sourceHeaderBadge}>{leadPipeline.sourceTotal} total</span>
           </div>
           <div className="dashboard-source-body dashboard-horizontal-sources" style={sourceBodyStyle}>
@@ -1076,7 +1036,7 @@ export default function Dashboard() {
 
         <article className="dashboard-panel">
           <div className="dashboard-panel-header" style={shell.sourceHeader}>
-            <h2 style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-purple"><FileText size={22} /></span>Top Expenses</h2>
+            <SectionHeader style={shell.sourceHeaderTitle}><span className="dashboard-icon dashboard-icon-purple"><FileText size={22} /></span>Top Expenses</SectionHeader>
             <select value={selectedContractYear} onChange={(event) => setSelectedContractYear(event.target.value)} aria-label="Select expense year" style={compactHeaderSelectStyle}>
               {dashboardYearOptions.map((year) => <option key={year} value={String(year)}>{year}</option>)}
             </select>

@@ -5,6 +5,15 @@ import LoadingSpinner from './LoadingSpinner';
 
 const join = (...parts) => parts.filter(Boolean).join(' ');
 
+export function FormField({ label, labelStyle, children, className, ...props }) {
+  return <label {...props} className={join('portal-field', className)}>
+    <span className="portal-field-label" style={labelStyle}>{label}</span>
+    {children}
+  </label>;
+}
+export function SectionHeader({ children, className, ...props }) {
+  return <h2 {...props} className={join('portal-section-heading', className)}>{children}</h2>;
+}
 export function SummaryCardGrid({ children, className, style, ...props }) {
   return <div {...props} className={join('portal-summary-grid', className)} style={style}>{children}</div>;
 }
@@ -32,6 +41,10 @@ export function TableViewport({ children, className, style, label, ...props }) {
     const element = viewport.current;
     const measure = () => setOverflows(element.scrollWidth > element.clientWidth + 1);
     measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);

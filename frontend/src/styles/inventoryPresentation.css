@@ -1,0 +1,53 @@
+.inventory-presentation,
+.inventory-presentation > *,
+.inventory-presentation .portal-page-heading,
+.inventory-presentation .crm-form-field {
+  min-width: 0;
+}
+
+.inventory-presentation .inventory-report-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+}
+
+.inventory-presentation .inventory-name-action {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-link);
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  text-align: left;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.inventory-presentation :is(button, input, select, textarea, [tabindex]):focus-visible,
+.inventory-item-dialog :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--portal-focus-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .inventory-presentation button:not([data-column-resize-handle]),
+  .inventory-item-dialog button,
+  html[data-theme] body :is(.inventory-presentation .crm-form-surface, .inventory-item-dialog.crm-modal-surface) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"]),
+  .inventory-presentation :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"]) {
+    min-height: 44px !important;
+    max-height: none !important;
+  }
+
+  .inventory-presentation button:not([data-column-resize-handle]),
+  .inventory-item-dialog button {
+    min-width: 44px !important;
+  }
+
+  html[data-theme][data-branding] body .portal-design-system .main-content .inventory-presentation .glass-form-section :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="hidden"]) {
+    min-height: 44px !important;
+  }
+
+  .inventory-presentation :is(.glass-table-frame, .glass-table-viewport) {
+    max-width: 100%;
+  }
+}

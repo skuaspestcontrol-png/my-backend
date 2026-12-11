@@ -1,3 +1,6 @@
+import '../styles/administrationPresentation.css';
+import PageHeader from './ui/PageHeader';
+import StatusBadge from './ui/StatusBadge';
 import { formatPortalDate } from '../utils/portalDateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
@@ -1013,8 +1016,8 @@ const shell = {
     gap: 6,
     borderRadius: 999,
     padding: '4px 8px',
-    background: 'rgba(59,130,246,0.1)',
-    color: '#1d4ed8',
+    background: 'var(--status-info-bg)',
+    color: 'var(--status-info-text)',
     fontSize: 11,
     fontWeight: 800,
     whiteSpace: 'nowrap'
@@ -1105,11 +1108,12 @@ export default function ExportDataDashboard() {
   const totalRows = moduleDefinitions.reduce((sum, moduleDef) => sum + (moduleState[moduleDef.key]?.rows?.length || 0), 0);
 
   return (
-    <div style={shell.page}>
-      <section style={shell.cardsGrid}>
+    <div className="administration-register" style={shell.page}>
+      <PageHeader variant="glass" title="Export Data" subtitle="Download CSV files for the records available to your account." icon={Database} />
+      <section style={shell.cardsGrid} aria-label="Exportable registers">
         {filteredModules.map((moduleDef) => {
           const state = moduleState[moduleDef.key] || { rows: [], loading: true, error: '' };
-          const statusStyle = state.error ? shell.statusError : state.loading ? shell.statusLoading : shell.statusReady;
+          const statusTone = state.error ? 'danger' : state.loading ? 'pending' : 'active';
           const statusLabel = state.error ? 'Error' : state.loading ? 'Loading' : 'Ready';
           const Icon = moduleDef.icon || Database;
 
@@ -1118,9 +1122,7 @@ export default function ExportDataDashboard() {
               key={moduleDef.key}
               title={moduleDef.label}
               action={(
-                <span style={{ ...shell.status, ...statusStyle }}>
-                  {statusLabel}
-                </span>
+                <StatusBadge status={statusTone}>{statusLabel}</StatusBadge>
               )}
               style={{ borderRadius: 18 }}
               headerStyle={shell.exportCardHeader}
@@ -1140,19 +1142,19 @@ export default function ExportDataDashboard() {
 
               <div style={shell.actions}>
                 <AppButton
-                  variant="primary"
+                  variant="outline"
                   iconLeft={<FileDown size={16} />}
                   loading={state.loading}
                   disabled={state.loading || !!state.error || state.rows.length === 0}
                   onClick={() => downloadCsv(state.rows, moduleDef.columns, moduleDef.fileName)}
-                  style={{ minHeight: 36, height: 36 }}
+                  style={{ minHeight: 'var(--portal-touch-target, 44px)' }}
                 >
                   Download CSV
                 </AppButton>
               </div>
 
               {state.error ? (
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#b91c1c', lineHeight: 1.5 }}>
+                <div role="status" style={{ fontSize: 12, fontWeight: 700, color: 'var(--status-danger-text)', lineHeight: 1.5 }}>
                   {state.error}
                 </div>
               ) : null}
