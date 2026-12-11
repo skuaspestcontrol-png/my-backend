@@ -750,6 +750,7 @@ const buildSimplePdfBuffer = ({ title, rows }) => new Promise((resolve, reject) 
 });
 
 function registerHrModule({
+  guardedStartup = false,
   app,
   readJsonFile,
   files,
@@ -775,10 +776,9 @@ function registerHrModule({
     performanceFile
   } = files;
 
-  ensureFile(leavesFile, []);
-  ensureFile(notificationsFile, []);
-  ensureFile(workflowFile, []);
-  ensureFile(performanceFile, []);
+  if (!guardedStartup) {
+    for (const file of [leavesFile, notificationsFile, workflowFile, performanceFile]) ensureFile(file, []);
+  }
 
   const parseJsonValue = (value, fallback = null) => {
     if (value === null || value === undefined || value === '') return fallback;
@@ -966,7 +966,7 @@ function registerHrModule({
 
       if (changed) {
         const next = Array.from(map.values());
-        await saveWorkflow(next);
+        if (!guardedStartup) await saveWorkflow(next);
         return next;
       }
 
@@ -996,7 +996,7 @@ function registerHrModule({
         return normalizePerformance({ ...entry, ...stored, score: entry.score });
       });
 
-      await savePerformance(next);
+      if (!guardedStartup) await savePerformance(next);
       return next;
     };
     return build();

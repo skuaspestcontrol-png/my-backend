@@ -69,7 +69,8 @@ const createSessionRevocationStore = ({ filePath }) => {
       if (tokenVersion !== currentVersion) return true;
       const issuedAt = Number(payload.iat || 0);
       const revokedAfter = Number(entry.revokedAfter || 0);
-      return Boolean(revokedAfter && issuedAt <= revokedAfter);
+      // Previous versions are rejected above. A replacement may share the revocation timestamp.
+      return Boolean(revokedAfter && issuedAt < revokedAfter);
     }
   };
 };

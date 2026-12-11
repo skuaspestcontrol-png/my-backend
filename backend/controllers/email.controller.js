@@ -77,7 +77,7 @@ function createEmailController(deps) {
     if (withMysqlConnection) {
       try {
         return await withMysqlConnection(async (conn) => {
-          await conn.query(APP_SETTINGS_TABLE_SQL);
+          if (!deps.guardedStartup) await conn.query(APP_SETTINGS_TABLE_SQL);
           const [rows] = await conn.query(
             'SELECT setting_value FROM app_settings WHERE setting_key = ? LIMIT 1',
             [APP_SETTINGS_KEY_MAIN]
@@ -100,7 +100,7 @@ function createEmailController(deps) {
 
   const getTemplates = () => {
     const list = ensureDefaultEmailTemplates(readJsonFile(templatesFile, []));
-    writeJsonFile(templatesFile, list);
+    if (!deps.guardedStartup) writeJsonFile(templatesFile, list);
     return list;
   };
   const saveTemplates = (next) => writeJsonFile(templatesFile, next);
@@ -274,7 +274,7 @@ function createEmailController(deps) {
       if (withMysqlConnection) {
         try {
           await withMysqlConnection(async (conn) => {
-            await conn.query(APP_SETTINGS_TABLE_SQL);
+            if (!deps.guardedStartup) await conn.query(APP_SETTINGS_TABLE_SQL);
             await conn.query(
               `INSERT INTO app_settings (setting_key, setting_value)
                VALUES (?, ?)

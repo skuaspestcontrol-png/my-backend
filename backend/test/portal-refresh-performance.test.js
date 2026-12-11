@@ -31,7 +31,10 @@ test('failed initialization retries on a later request instead of remaining stuc
 const contractSource = fs.readFileSync(path.join(__dirname, '../../frontend/src/components/ContractDashboard.jsx'), 'utf8');
 const paymentStart = contractSource.indexOf('  const loadLivePayments = useCallback(');
 const paymentEnd = contractSource.indexOf('\n\n  useEffect', paymentStart);
-const paymentLoader = (axios, performance) => new Function('axios', 'performance', 'useCallback', 'API_BASE', 'CONTRACT_READ_TIMEOUT_MS', `${contractSource.slice(paymentStart, paymentEnd)}; return loadLivePayments;`)(axios, performance, (fn) => fn, '', 20000);
+const paymentLoader = (axios, performance) => {
+  const mockAxios = { isCancel: (error) => Boolean(error?.__CANCEL__), ...axios };
+  return new Function('axios', 'performance', 'useCallback', 'API_BASE', 'CONTRACT_READ_TIMEOUT_MS', `${contractSource.slice(paymentStart, paymentEnd)}; return loadLivePayments;`)(mockAxios, performance, (fn) => fn, '', 20000);
+};
 
 test('payment fallback shares a monotonic 20-second budget instead of extending a stalled load', async () => {
   let now = 0; const calls = [];

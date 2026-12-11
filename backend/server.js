@@ -3,6 +3,7 @@ const security = require('./lib/security');
 const onceAsync = require('./lib/onceAsync');
 const renewalLetterIssueDate = require('./lib/renewalLetterIssueDate');
 const { createExistingLinkService, buildExistingCandidates } = require('./lib/renewalExistingLink');
+const { createPrivateDocuments, PROVIDER_ROUTE, redactProviderLinks } = require('./lib/privateDocuments');
 const { createDocumentShare, readDocumentShare } = require('./lib/documentShares');
 const { createSessionRevocationStore } = require('./lib/sessionRevocation');
 const { safeFetch } = require('./lib/safeFetch');
@@ -16,6 +17,11 @@ require('dotenv').config({
   path: path.join(__dirname, '.env'),
   override: false
 });
+if (process.env.CRM_STARTUP_MODE !== 'guarded') {
+  throw new Error('Recovery build requires CRM_STARTUP_MODE=guarded before startup');
+}
+const { guardedStartup, validateStartupSchema, checkDirectory, StartupSafetyError } = require('./lib/startupSafety');
+const { resolveRuntimeDataDir } = require('./lib/runtimeData');
 const crypto = require('crypto');
 const multer = require('multer');
 const { execFile } = require('child_process');
@@ -74,7 +80,7 @@ const {
 const { resolveGoogleMapsUrl, isAllowedGoogleMapsUrl } = require('./lib/googleMapsResolve');
 
 if (!global.__SKUAS_PROCESS_GUARDS_INSTALLED__) {
-  process.on('uncaughtException', (error) => {
+  if (!guardedStartup) process.on('uncaughtException', (error) => {
     console.error('UNCAUGHT_EXCEPTION:', error && error.stack ? error.stack : error);
   });
 
@@ -388,6 +394,7 @@ const notifyTechnicianPush = async (job = {}, event = 'job_updated') => {
 };
 
 app.post('/api/admin/apply-hostinger-quotation-sql', (req, res) => {
+  if (guardedStartup) return res.status(409).json({ error: 'Migration is disabled in guarded startup mode.' });
   const token = String(req.headers['x-migration-token'] || req.body?.token || '').trim();
   const expectedToken = String(process.env.ADMIN_MIGRATION_TOKEN || '').trim();
 
@@ -416,6 +423,7 @@ app.post('/api/admin/apply-hostinger-quotation-sql', (req, res) => {
 });
 
 app.post('/api/admin/apply-hostinger-all-modules-sql', (req, res) => {
+  if (guardedStartup) return res.status(409).json({ error: 'Migration is disabled in guarded startup mode.' });
   const token = String(req.headers['x-migration-token'] || req.body?.token || '').trim();
   const expectedToken = String(process.env.ADMIN_MIGRATION_TOKEN || '').trim();
 
@@ -623,6 +631,7 @@ app.get('/api/admin/attendance-source-health-summary', async (req, res) => {
 });
 
 app.post('/api/admin/run-migrations', async (req, res) => {
+  if (guardedStartup) return res.status(409).json({ error: 'Migration is disabled in guarded startup mode.' });
   const expectedToken = String(process.env.ADMIN_MIGRATION_TOKEN || '').trim();
   if (!expectedToken) {
     return res.status(500).json({
@@ -684,6 +693,7 @@ const safeTokenEqual = (left, right) => {
 
 const ensureStartupDir = (preferredDir, fallbackDir, label) => {
   const preferred = String(preferredDir || '').trim();
+  if (guardedStartup) return checkDirectory(preferred, label);
   const fallback = String(fallbackDir || '').trim();
   try {
     if (preferred) {
@@ -726,8 +736,12 @@ const uploadsMirrorDir = String(process.env.UPLOADS_MIRROR_DIR || '').trim();
   employeeAadhaarUploadsDir,
   employeePanUploadsDir,
   employeeDocumentsUploadsDir
-].forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
-if (uploadsMirrorDir) {
+].forEach((dir) => {
+  if (guardedStartup) checkDirectory(dir, 'Upload storage');
+  else fs.mkdirSync(dir, { recursive: true });
+});
+if (guardedStartup && uploadsMirrorDir) checkDirectory(uploadsMirrorDir, 'Upload mirror');
+if (!guardedStartup && uploadsMirrorDir) {
   try {
     fs.mkdirSync(uploadsMirrorDir, { recursive: true });
   } catch (error) {
@@ -736,12 +750,10 @@ if (uploadsMirrorDir) {
 }
 const legacyDataDir = path.join(__dirname, 'data');
 const trackedStorageDataDir = path.join(__dirname, '..', 'storage', 'data');
-const configuredDataDir = String(process.env.DATA_DIR || process.env.PERSISTENT_DATA_DIR || '').trim();
-const dataDir = configuredDataDir
-  ? path.resolve(__dirname, configuredDataDir)
-  : legacyDataDir;
+const dataDir = resolveRuntimeDataDir(__dirname);
 
-[uploadsDir, dataDir].forEach((dir) => { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); });
+if (guardedStartup) checkDirectory(dataDir, 'Application data');
+else if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 sessionRevocations = createSessionRevocationStore({
   filePath: path.join(dataDir, 'security_session_state.json')
 });
@@ -761,7 +773,7 @@ const migrateLegacyJsonDataOnce = () => {
     console.error('Legacy data migration skipped:', error.message);
   }
 };
-migrateLegacyJsonDataOnce();
+if (!guardedStartup) migrateLegacyJsonDataOnce();
 
 const migrateTrackedStorageJsonDataOnce = () => {
   try {
@@ -786,7 +798,7 @@ const migrateTrackedStorageJsonDataOnce = () => {
     console.error('Tracked storage data migration skipped:', error.message);
   }
 };
-migrateTrackedStorageJsonDataOnce();
+if (!guardedStartup) migrateTrackedStorageJsonDataOnce();
 
 const syncUploadToMirror = (fileName = '') => {
   if (!uploadsMirrorDir) return;
@@ -864,10 +876,21 @@ const recoverUploadsFromMirror = () => {
     console.error('Failed to recover uploads from mirror:', error.message);
   }
 };
-recoverUploadsFromMirror();
+if (!guardedStartup) recoverUploadsFromMirror();
+
+const privateDocuments = createPrivateDocuments({
+  root: process.env.PRIVATE_DOCUMENT_ROOT || path.join(path.dirname(path.resolve(uploadsRootDir)), 'skuas-private-documents'),
+  exposedRoots: [
+    uploadsRootDir, uploadsMirrorDir, process.env.UPLOADS_ROOT,
+    path.join(__dirname, 'public'), path.join(__dirname, '..', 'frontend', 'dist')
+  ],
+  secret: PORTAL_AUTH_SECRET
+});
+app.get(`${PROVIDER_ROUTE}/:purpose/:id.pdf`, privateDocuments.serveProviderPdf);
 
 app.use(
   '/uploads',
+  privateDocuments.protectStatic(uploadsRootDir),
   security.privateUploadGuard,
   express.static(uploadsRootDir, {
     dotfiles: 'deny',
@@ -1058,7 +1081,7 @@ if (serveFrontendDist && hasFrontendDistBuild) {
 }
 
 if (activeFrontendBuildDir) {
-  app.use(express.static(activeFrontendBuildDir, {
+  app.use(privateDocuments.protectStatic(activeFrontendBuildDir), express.static(activeFrontendBuildDir, {
     etag: true,
     fallthrough: true,
     maxAge: '1y',
@@ -1240,7 +1263,9 @@ const customerDuplicateMatchesFile = path.join(dataDir, 'customer_duplicate_matc
 const customerMergeHistoryFile = path.join(dataDir, 'customer_merge_history.json');
 const customerDedupAuditFile = path.join(dataDir, 'customer_dedup_audit.json');
 
+let guardedEmployees = null;
 const readJsonFile = (filePath, fallback) => {
+  if (filePath === employeesFile && guardedEmployees !== null) return structuredClone(guardedEmployees);
   try {
     if (!fs.existsSync(filePath)) return fallback;
     const data = fs.readFileSync(filePath, 'utf8').trim();
@@ -1356,6 +1381,7 @@ const sanitizeEmployeeForClient = (employee = {}) => {
 };
 
 const writeJsonFile = (filePath, value) => {
+  if (filePath === employeesFile && guardedEmployees !== null) guardedEmployees = structuredClone(value);
   fs.writeFileSync(filePath, JSON.stringify(value, null, 2));
   schedulePortalJsonSnapshotSync();
 };
@@ -1378,19 +1404,21 @@ const syncEmployeeJsonMirror = (employeeId, nextEmployee = null) => {
   writeJsonFile(employeesFile, nextRows);
 };
 
+const readEmployeesForMirror = async (conn) => {
+  await ensureEmployeeAuthColumns(conn);
+  const [rows] = await conn.query(
+    `SELECT id, external_id, emp_code, first_name, last_name, role, role_name, mobile, password, email, portal_password, city, pincode, profile_photo, present_address, salary, joining_date, employment_status, resignation_date, status, app_access_enabled, web_portal_access_enabled, payload
+     FROM employees
+     ORDER BY id DESC`
+  );
+  return (Array.isArray(rows) ? rows : []).map(parseMysqlEmployeeRow);
+};
+
 const syncEmployeesJsonFromMysql = async () => {
   if (!canUseMysql()) return;
   try {
-    const mysqlRows = await withMysqlConnection(async (conn) => {
-      await ensureEmployeeAuthColumns(conn);
-      const [rows] = await conn.query(
-        `SELECT id, external_id, emp_code, first_name, last_name, role, role_name, mobile, password, email, portal_password, city, pincode, profile_photo, present_address, salary, joining_date, employment_status, resignation_date, status, app_access_enabled, web_portal_access_enabled, payload
-         FROM employees
-         ORDER BY id DESC`
-      );
-      return Array.isArray(rows) ? rows : [];
-    });
-    writeJsonFile(employeesFile, mysqlRows.map(parseMysqlEmployeeRow));
+    const employees = await withMysqlConnection(readEmployeesForMirror);
+    writeJsonFile(employeesFile, employees);
   } catch (error) {
     console.error('Employee mirror sync failed:', error.message);
   }
@@ -1429,6 +1457,7 @@ const reconcilePortalJsonSnapshots = async () => {
   }
 };
 const schedulePortalJsonSnapshotSync = (delayMs = 250) => {
+  if (guardedStartup) return;
   if (!canUseMysql()) return;
   if (portalJsonSnapshotDebounceTimer) clearTimeout(portalJsonSnapshotDebounceTimer);
   portalJsonSnapshotDebounceTimer = setTimeout(() => {
@@ -1966,6 +1995,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 `;
 
 const ensureAppSettingsTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(APP_SETTINGS_TABLE_SQL);
 };
 
@@ -2406,6 +2436,7 @@ const updateSettingsNextJobNumber = async (usedJobNumber, settings) => {
 };
 
 const ensureServiceMaterialUsageTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS service_material_usage (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -4100,6 +4131,7 @@ const toMysqlDateTime = (value) => {
 };
 
 const ensureColumnsIfMissing = async (conn, tableName, requiredColumns = []) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   for (const col of requiredColumns) {
     const [rows] = await conn.query(
       `SELECT COUNT(*) AS count
@@ -4292,6 +4324,7 @@ const premiseSnapshotColumns = [
 
 let contractsTableEnsured = false;
 const ensureContractsTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (contractsTableEnsured) return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS contracts (
@@ -4322,6 +4355,7 @@ const profitCostSources = new Set(['auto', 'manual', 'stock', 'salary']);
 let jobCostInfrastructureEnsured = false;
 
 const ensureJobCostInfrastructure = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (jobCostInfrastructureEnsured) return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS job_cost_items (
@@ -5477,6 +5511,7 @@ const mapPremiseRow = (row = {}) => ({
 });
 
 const ensureCustomerPremisesInfrastructure = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS customer_premises (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -5730,7 +5765,7 @@ const insertOrUpdatePremise = async (conn, customerRowId, premise) => {
   );
 };
 
-const ensureDefaultPremiseForCustomer = async (conn, customerId) => {
+const ensureDefaultPremiseForCustomer = async (conn, customerId, { persist = true } = {}) => {
   await ensureCustomerPremisesInfrastructure(conn);
   const customer = await fetchCustomerRecordForPremise(conn, customerId);
   if (!customer) return [];
@@ -5739,6 +5774,11 @@ const ensureDefaultPremiseForCustomer = async (conn, customerId) => {
     [customer.rowId]
   );
   if (Array.isArray(existing) && existing.length > 0) return existing.map(mapPremiseRow);
+  if (!persist) {
+    const error = new Error('Create an active premise for this customer before selecting a premises address.');
+    error.statusCode = 409;
+    throw error;
+  }
   const premise = legacyCustomerToPremise({ ...customer.payload, _id: customer.externalId }, customer.rowId);
   await insertOrUpdatePremise(conn, customer.rowId, premise);
   const [rows] = await conn.query(
@@ -8587,6 +8627,7 @@ const normalizeComplaintRecord = (input = {}, fallback = {}) => {
 };
 
 const ensureComplaintsTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS complaints (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -9276,11 +9317,11 @@ app.post('/api/customers', async (req, res) => {
 app.get('/api/customers/:customerId/premises', async (req, res) => {
   if (!canUseMysql()) return res.status(503).json({ error: 'Customer premises require MySQL.' });
   try {
-    const premises = await withMysqlConnection(async (conn) => ensureDefaultPremiseForCustomer(conn, req.params.customerId));
+    const premises = await withMysqlConnection(async (conn) => ensureDefaultPremiseForCustomer(conn, req.params.customerId, { persist: !guardedStartup }));
     return res.json(premises);
   } catch (error) {
     console.error('Failed to load customer premises:', error.message);
-    return res.status(500).json({ error: error.message || 'Failed to load premises' });
+    return res.status(error.statusCode || 500).json({ error: error.message || 'Failed to load premises' });
   }
 });
 
@@ -10479,6 +10520,7 @@ const hydrateInvoiceMysqlRow = (row = {}) => {
 };
 
 const ensureInvoiceMysqlColumns = onceAsync(async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   try {
     await conn.query('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_schedule_default_time VARCHAR(10) NULL DEFAULT \'10:00\'');
     await conn.query('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_schedules JSON NULL');
@@ -10922,6 +10964,7 @@ const saveRenewalRecords = (records) => {
 
 let renewalAddressCleanupPromise = null;
 const cleanupStoredRenewalAddresses = async () => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   if (renewalAddressCleanupPromise) return renewalAddressCleanupPromise;
   renewalAddressCleanupPromise = (async () => {
     if (canUseMysql()) {
@@ -11129,42 +11172,44 @@ const syncJobToMysql = async (job) => {
   await withMysqlConnection(async (conn) => {
     await ensureJobsGoogleColumns(conn);
     await ensureCustomerPremisesInfrastructure(conn);
-    try {
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_external_id VARCHAR(80) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS invoice_external_id VARCHAR(80) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS job_number VARCHAR(120) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS service_name VARCHAR(255) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS service_type VARCHAR(120) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_representative_name VARCHAR(255) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_representative_mobile VARCHAR(50) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS area_name VARCHAR(255) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS scheduled_date DATE NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS scheduled_time VARCHAR(40) NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS source_created_at DATETIME NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS before_photo_url TEXT NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS after_photo_url TEXT NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_signature_url LONGTEXT NULL');
-      await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS technician_signature_url LONGTEXT NULL');
-    } catch (_error) {
-      const [cols] = await conn.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='jobs'");
-      const names = new Set((cols || []).map((c) => String(c.COLUMN_NAME || '')));
-      if (!names.has('customer_external_id')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_external_id VARCHAR(80) NULL');
-      if (!names.has('invoice_external_id')) await conn.query('ALTER TABLE jobs ADD COLUMN invoice_external_id VARCHAR(80) NULL');
-      if (!names.has('job_number')) await conn.query('ALTER TABLE jobs ADD COLUMN job_number VARCHAR(120) NULL');
-      if (!names.has('service_name')) await conn.query('ALTER TABLE jobs ADD COLUMN service_name VARCHAR(255) NULL');
-      if (!names.has('service_type')) await conn.query('ALTER TABLE jobs ADD COLUMN service_type VARCHAR(120) NULL');
-      if (!names.has('customer_representative_name')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_representative_name VARCHAR(255) NULL');
-      if (!names.has('customer_representative_mobile')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_representative_mobile VARCHAR(50) NULL');
-      if (!names.has('area_name')) await conn.query('ALTER TABLE jobs ADD COLUMN area_name VARCHAR(255) NULL');
-      if (!names.has('scheduled_date')) await conn.query('ALTER TABLE jobs ADD COLUMN scheduled_date DATE NULL');
-      if (!names.has('scheduled_time')) await conn.query('ALTER TABLE jobs ADD COLUMN scheduled_time VARCHAR(40) NULL');
-      if (!names.has('source_created_at')) await conn.query('ALTER TABLE jobs ADD COLUMN source_created_at DATETIME NULL');
-      if (!names.has('source_updated_at')) await conn.query('ALTER TABLE jobs ADD COLUMN source_updated_at DATETIME NULL');
-      if (!names.has('before_photo_url')) await conn.query('ALTER TABLE jobs ADD COLUMN before_photo_url TEXT NULL');
-      if (!names.has('after_photo_url')) await conn.query('ALTER TABLE jobs ADD COLUMN after_photo_url TEXT NULL');
-      if (!names.has('customer_signature_url')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_signature_url LONGTEXT NULL');
-      if (!names.has('technician_signature_url')) await conn.query('ALTER TABLE jobs ADD COLUMN technician_signature_url LONGTEXT NULL');
+    if (!guardedStartup) {
+      try {
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_external_id VARCHAR(80) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS invoice_external_id VARCHAR(80) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS job_number VARCHAR(120) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS service_name VARCHAR(255) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS service_type VARCHAR(120) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_representative_name VARCHAR(255) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_representative_mobile VARCHAR(50) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS area_name VARCHAR(255) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS scheduled_date DATE NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS scheduled_time VARCHAR(40) NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS source_created_at DATETIME NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS before_photo_url TEXT NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS after_photo_url TEXT NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS customer_signature_url LONGTEXT NULL');
+        await conn.query('ALTER TABLE jobs ADD COLUMN IF NOT EXISTS technician_signature_url LONGTEXT NULL');
+      } catch (_error) {
+        const [cols] = await conn.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='jobs'");
+        const names = new Set((cols || []).map((c) => String(c.COLUMN_NAME || '')));
+        if (!names.has('customer_external_id')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_external_id VARCHAR(80) NULL');
+        if (!names.has('invoice_external_id')) await conn.query('ALTER TABLE jobs ADD COLUMN invoice_external_id VARCHAR(80) NULL');
+        if (!names.has('job_number')) await conn.query('ALTER TABLE jobs ADD COLUMN job_number VARCHAR(120) NULL');
+        if (!names.has('service_name')) await conn.query('ALTER TABLE jobs ADD COLUMN service_name VARCHAR(255) NULL');
+        if (!names.has('service_type')) await conn.query('ALTER TABLE jobs ADD COLUMN service_type VARCHAR(120) NULL');
+        if (!names.has('customer_representative_name')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_representative_name VARCHAR(255) NULL');
+        if (!names.has('customer_representative_mobile')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_representative_mobile VARCHAR(50) NULL');
+        if (!names.has('area_name')) await conn.query('ALTER TABLE jobs ADD COLUMN area_name VARCHAR(255) NULL');
+        if (!names.has('scheduled_date')) await conn.query('ALTER TABLE jobs ADD COLUMN scheduled_date DATE NULL');
+        if (!names.has('scheduled_time')) await conn.query('ALTER TABLE jobs ADD COLUMN scheduled_time VARCHAR(40) NULL');
+        if (!names.has('source_created_at')) await conn.query('ALTER TABLE jobs ADD COLUMN source_created_at DATETIME NULL');
+        if (!names.has('source_updated_at')) await conn.query('ALTER TABLE jobs ADD COLUMN source_updated_at DATETIME NULL');
+        if (!names.has('before_photo_url')) await conn.query('ALTER TABLE jobs ADD COLUMN before_photo_url TEXT NULL');
+        if (!names.has('after_photo_url')) await conn.query('ALTER TABLE jobs ADD COLUMN after_photo_url TEXT NULL');
+        if (!names.has('customer_signature_url')) await conn.query('ALTER TABLE jobs ADD COLUMN customer_signature_url LONGTEXT NULL');
+        if (!names.has('technician_signature_url')) await conn.query('ALTER TABLE jobs ADD COLUMN technician_signature_url LONGTEXT NULL');
+      }
     }
     const [existingCols] = await conn.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='jobs'");
     const columnSet = new Set((existingCols || []).map((c) => String(c.COLUMN_NAME || '').trim()).filter(Boolean));
@@ -11244,6 +11289,7 @@ const syncJobToMysql = async (job) => {
 };
 
 const ensureAttendanceTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS attendance (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -11299,6 +11345,7 @@ const ensureAttendanceTable = async (conn) => {
 };
 
 const ensureAttendanceAuditTable = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS attendance_audit_logs (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -11756,6 +11803,9 @@ app.get('/api/invoices/:id/pdf', async (req, res) => {
     const fileName = buildInvoicePdfFileName(context.invoice);
     const asAttachment = String(req.query.download || '').trim() === '1';
 
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `${asAttachment ? 'attachment' : 'inline'}; filename=\"${fileName}\"`);
     res.send(pdfBuffer);
@@ -11830,6 +11880,7 @@ app.post('/api/invoices/:id/send-email', async (req, res) => {
 });
 
 app.post('/api/invoices/:id/send-whatsapp', async (req, res) => {
+  let attachmentUrl;
   try {
     const context = await resolveInvoiceContext(req.query.ref || req.params.id);
     if (!context) return res.status(404).json({ error: 'Invoice not found' });
@@ -11865,15 +11916,15 @@ app.post('/api/invoices/:id/send-whatsapp', async (req, res) => {
         });
       }
 
-      const attachmentFileName = `whatsapp-invoice-${Date.now()}-${sanitizeFileName(fileName)}`;
-      const attachmentPath = path.join(uploadsDir, attachmentFileName);
-      fs.writeFileSync(attachmentPath, pdfBuffer);
+      attachmentUrl = privateDocuments.createProviderUrl({
+        origin: resolveServerOrigin(req), purpose: 'invoice', bytes: pdfBuffer
+      });
 
       const sent = await sendWhatsAppMessage({
         settings: context.settings,
         to: phone,
         message,
-        attachmentUrl: `${resolveServerOrigin(req)}/uploads/${attachmentFileName}`,
+        attachmentUrl,
         attachmentName: fileName
       });
 
@@ -11881,8 +11932,7 @@ app.post('/api/invoices/:id/send-whatsapp', async (req, res) => {
         message: 'Invoice sent on WhatsApp successfully',
         phone,
         provider: sent.provider,
-        attachmentUrl: `${resolveServerOrigin(req)}/uploads/${attachmentFileName}`,
-        whatsappResponse: sent.response
+        whatsappResponse: redactProviderLinks(sent.response, [attachmentUrl])
       });
     }
 
@@ -11947,13 +11997,14 @@ app.post('/api/invoices/:id/send-whatsapp', async (req, res) => {
       whatsappResponse: sendDocJson
     });
   } catch (error) {
-    console.error('Failed to send invoice WhatsApp message:', error.stack || error.message);
+    const detail = redactProviderLinks(error.message, [attachmentUrl]);
+    console.error('Failed to send invoice WhatsApp message:', detail);
     const statusCode = Number(error.statusCode) >= 400 && Number(error.statusCode) < 600
       ? Number(error.statusCode)
       : 502;
     res.status(statusCode).json({
       error: error.message || 'Could not send invoice on WhatsApp',
-      response: error.response || null
+      response: redactProviderLinks(error.response || null, [attachmentUrl])
     });
   }
 });
@@ -11988,6 +12039,7 @@ app.get('/api/invoices', async (req, res) => {
 });
 
 const ensureVendorFinanceTables = onceAsync(async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS vendors (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -13467,7 +13519,7 @@ app.delete('/api/payments/:id', (req, res) => {
 
 const renewalStatusesNew = new Set(['Pending', 'Follow-up', 'Done', 'Declined', 'Overdue', 'NOT_DUE', 'UPCOMING', 'DUE', 'FOLLOW_UP', 'OVERDUE', 'RENEWED', 'DECLINED', 'EXPIRED', 'WON', 'LOST']);
 const renewalFinalStatuses = new Set(['Done', 'Declined', 'RENEWED', 'DECLINED', 'WON', 'LOST']);
-const renewalLegacyEditableStatuses = new Set(['NOT_DUE', 'UPCOMING', 'DUE', 'FOLLOW_UP', 'OVERDUE', 'RENEWED', 'DECLINED', 'EXPIRED']);
+const renewalLegacyEditableStatuses = new Set(['NOT_DUE', 'UPCOMING', 'DUE', 'FOLLOW_UP', 'OVERDUE', 'EXPIRED']);
 const renewalOutcomes = new Set(['PENDING', 'WON', 'LOST']);
 const renewalTimingStatuses = new Set(['ON_TIME', 'LATE', 'OVERDUE_PENDING', 'UPCOMING']);
 const renewalRelationshipTypes = new Set(['CONTRACT', 'ONE_TIME', 'RECURRING', 'NEEDS_REVIEW']);
@@ -13512,12 +13564,21 @@ const renewalCleanStatus = (status) => {
   if (renewalStatusesNew.has(raw)) return raw;
   return 'DUE';
 };
-const renewalLegacyStatusForEdit = (status, fallback = 'DUE') => {
-  const raw = String(status || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
-  if (raw === 'WON' || raw === 'LOST') return null;
-  const cleaned = renewalCleanStatus(status || fallback);
-  if (!renewalLegacyEditableStatuses.has(cleaned)) return 'DUE';
-  return cleaned;
+const renewalLegacyStatusForEdit = (status, stored) => {
+  const requested = String(status ?? '').trim();
+  const current = renewalCleanStatus(stored.renewal_status || stored.status);
+  const legacyStatus = renewalCleanStatus(stored.status);
+  const closed = renewalFinalStatuses.has(current) || renewalFinalStatuses.has(legacyStatus)
+    || ['WON', 'LOST'].includes(deriveRenewalOutcome(stored));
+  const next = renewalCleanStatus(requested);
+
+  // Accept a closed status echoed by an older editor, preserving the two stored fields verbatim.
+  if (!requested || (closed && (next === current || next === legacyStatus))) {
+    return { status: stored.status, renewalStatus: stored.renewal_status };
+  }
+  if (closed || renewalFinalStatuses.has(next)) return null;
+  const editable = renewalLegacyEditableStatuses.has(next) ? next : 'DUE';
+  return { status: renewalUiStatus(editable), renewalStatus: editable };
 };
 const renewalMoney = (value, fallback = null) => {
   if (value === null || value === undefined || value === '') return fallback;
@@ -13536,14 +13597,8 @@ const normalizeRenewalTiming = (value, fallback = '') => {
   if (renewalTimingStatuses.has(raw)) return raw;
   return renewalTimingStatuses.has(fallback) ? fallback : '';
 };
-const deriveRenewalOutcome = (row = {}) => {
-  const explicit = normalizeRenewalOutcome(row.renewal_outcome || row.renewalOutcome, '');
-  if (explicit) return explicit;
-  const status = renewalCleanStatus(row.renewal_status || row.renewalStatus || row.status);
-  if (status === 'RENEWED') return 'WON';
-  if (status === 'DECLINED') return 'LOST';
-  return 'PENDING';
-};
+// Legacy terminal status is historical evidence, not an explicit V3 decision.
+const deriveRenewalOutcome = (row = {}) => normalizeRenewalOutcome(row.renewal_outcome || row.renewalOutcome);
 const deriveRenewalTiming = (row = {}) => {
   const explicit = normalizeRenewalTiming(row.renewal_timing || row.renewalTiming, '');
   if (explicit) return explicit;
@@ -13849,6 +13904,9 @@ const classifyRenewalSource = (invoice = {}) => {
   };
 };
 const renewalPublicRow = (row = {}) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') {
+    row = cleanRenewalStoredAddressRecord({ ...row, payload: parseMysqlPayloadObject(row.payload) || {} }).record;
+  }
   const payload = parseMysqlPayloadObject(row.payload) || {};
   const merged = { ...payload, ...row };
   const serviceProgress = deriveRenewalServiceProgress({ merged, payload });
@@ -14080,6 +14138,7 @@ const enrichRenewalsWithCurrentContractWindows = (renewals = [], invoices = []) 
   });
 };
 const ensureRenewalTables = onceAsync(async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS renewals (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -14299,7 +14358,7 @@ const loadRenewalRows = async ({ autoSync = false } = {}) => {
       });
     });
   }
-  if (autoSync) {
+  if (autoSync && !guardedStartup) {
     try {
       await syncRenewalsFromContracts();
     } catch (error) {
@@ -15304,32 +15363,58 @@ app.post('/api/renewals/:id/assign', async (req, res) => {
 
 app.post('/api/renewals/:id/edit', async (req, res) => {
   if (!canUseMysql()) return res.status(503).json({ error: 'MySQL is required to edit renewal records.' });
-  const renewal = await findRenewalRow(req.params.id);
-  if (!renewal) return res.status(404).json({ error: 'Renewal not found' });
-  if (!requireRenewalRecordAccess(req, res, renewal)) return;
-  const proposedAmount = toNumber(req.body.proposedAmount, renewal.proposedAmount);
-  if (proposedAmount < 0) return res.status(400).json({ error: 'Amount must be numeric.' });
-  const editableStatus = renewalLegacyStatusForEdit(req.body.status || renewal.renewalStatus || renewal.storedStatus || renewal.status, renewal.renewalStatus || renewal.storedStatus || renewal.status);
-  if (!editableStatus) return res.status(400).json({ error: 'Use Mark as Won/Lost actions for renewal outcome changes.' });
   try {
-    await withMysqlConnection(async (conn) => {
-      await ensureRenewalTables(conn);
-      await conn.query(
-        `UPDATE renewals
-         SET service_type = ?, renewal_due_date = ?, proposed_amount = ?, status = ?, last_followup_note = ?, renewal_letter_url = NULL
-             , renewal_status = ?
-         WHERE renewal_id = ?`,
-        [
-          String(req.body.serviceType || renewal.serviceType || '').trim(),
-          renewalSqlDate(req.body.renewalDueDate || renewal.renewalDueDate),
-          proposedAmount,
-          renewalUiStatus(editableStatus),
-          String(req.body.note || renewal.lastFollowupNote || '').trim(),
-          editableStatus,
-          renewal.renewalId
-        ]
-      );
+    const renewal = await findRenewalRow(req.params.id);
+    if (!renewal) return res.status(404).json({ error: 'Renewal not found' });
+    if (!requireRenewalRecordAccess(req, res, renewal)) return;
+
+    const saved = await withMysqlConnection(async (conn) => {
+      await conn.beginTransaction();
+      try {
+        const [rows] = await conn.query('SELECT * FROM renewals WHERE renewal_id = ? FOR UPDATE', [renewal.renewalId]);
+        if (!rows?.[0]) {
+          await conn.rollback();
+          return res.status(404).json({ error: 'Renewal not found' });
+        }
+        const stored = rows[0];
+        const current = renewalPublicRow(stored);
+        if (!requireRenewalRecordAccess(req, res, current)) {
+          await conn.rollback();
+          return res;
+        }
+        const proposedAmount = toNumber(req.body.proposedAmount, current.proposedAmount);
+        if (proposedAmount < 0) {
+          await conn.rollback();
+          return res.status(400).json({ error: 'Amount must be numeric.' });
+        }
+        const editableStatus = renewalLegacyStatusForEdit(req.body.status, stored);
+        if (!editableStatus) {
+          await conn.rollback();
+          return res.status(400).json({ error: 'Use Mark as Won/Lost actions for renewal outcome changes.' });
+        }
+        await conn.query(
+          `UPDATE renewals
+           SET service_type = ?, renewal_due_date = ?, proposed_amount = ?, status = ?, last_followup_note = ?, renewal_letter_url = NULL
+               , renewal_status = ?
+           WHERE renewal_id = ?`,
+          [
+            String(req.body.serviceType || current.serviceType || '').trim(),
+            renewalSqlDate(req.body.renewalDueDate || current.renewalDueDate),
+            proposedAmount,
+            editableStatus.status,
+            String(req.body.note || current.lastFollowupNote || '').trim(),
+            editableStatus.renewalStatus,
+            current.renewalId
+          ]
+        );
+        await conn.commit();
+        return null;
+      } catch (error) {
+        await conn.rollback();
+        throw error;
+      }
     });
+    if (saved) return saved;
     return res.json({ success: true, message: 'Renewal updated', renewal: await findRenewalRow(renewal.renewalId) });
   } catch (error) {
     console.error('Renewal edit failed:', error.message);
@@ -17090,6 +17175,7 @@ app.post('/api/renewals/:id/assign-technician', async (req, res) => {
 app.use(['/api/payroll/debug', '/api/payroll/seed-sample'], requireAdminDebugAccess);
 
 registerPayrollModule({
+  guardedStartup,
   app,
   readJsonFile,
   files: {
@@ -17106,10 +17192,12 @@ registerPayrollModule({
   readSettings,
   loadEmailSettings: loadRuntimeEmailSettings,
   serverOrigin: SERVER_ORIGIN,
+  privateDocuments,
   withMysqlConnection
 });
 
 registerHrModule({
+  guardedStartup,
   dataProviders: createHrPortalReaders({ canUseMysql, withMysqlConnection, readJsonFile, files: { employeesFile, payrollItemsFile, attendanceFile }, mapEmployee: (row) => sanitizeEmployeeForClient(parseMysqlEmployeeRow(row)) }),
   app,
   readJsonFile,
@@ -17130,13 +17218,14 @@ registerHrModule({
   }
 });
 
-if (canUseMysql()) {
+if (!guardedStartup && canUseMysql()) {
   syncEmployeesJsonFromMysql().catch((error) => {
     console.error('Initial employee mirror sync failed:', error.message);
   });
 }
 
 registerCustomerDedupModule({
+  guardedStartup,
   app,
   readJsonFile,
   uploadMiddleware: customerImportUpload,
@@ -17165,6 +17254,7 @@ registerCustomerDedupModule({
 });
 
 app.use('/api', createWhatsAppRouter({
+  guardedStartup,
   dataDir,
   uploadsDir,
   settingsFile,
@@ -17176,7 +17266,11 @@ app.use('/api', createWhatsAppRouter({
   resolveServerOrigin
 }));
 
+let startGuardedMarketingScheduler;
+const resumeGuardedScheduledMarketing = guardedStartup && process.env.CRM_GUARDED_WHATSAPP_SCHEDULER === '1';
 app.use('/api', createWhatsAppMarketingRouter({
+  guardedStartup,
+  deferScheduler: resumeGuardedScheduledMarketing ? (start) => { startGuardedMarketingScheduler = start; } : undefined,
   dataDir,
   readJsonFile,
   settingsFile,
@@ -17194,6 +17288,7 @@ app.use('/api', createWhatsAppMarketingRouter({
 }));
 
 app.use('/api', createEmailRouter({
+  guardedStartup,
   dataDir,
   uploadsDir,
   settingsFile,
@@ -17556,6 +17651,7 @@ const historyLocationColumns = liveLocationColumns
   .filter((column) => !['location_key', 'technician_name', 'updated_at'].includes(column.name));
 
 const ensureTechnicianLocationTables = async (conn) => {
+  if (process.env.CRM_STARTUP_MODE === 'guarded') return;
   await conn.query(`
     CREATE TABLE IF NOT EXISTS technician_live_locations (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -18019,11 +18115,16 @@ const listenOnce = () => {
 
   global.__SKUAS_SERVER_LISTENING__ = true;
   serverInstance = app.listen(PORT, '0.0.0.0', () => {
+    startGuardedMarketingScheduler?.();
   });
 
   serverInstance.on('error', (error) => {
     global.__SKUAS_SERVER_LISTENING__ = false;
     console.error('SERVER LISTEN ERROR:', error && error.stack ? error.stack : error);
+    if (guardedStartup) {
+      process.exitCode = 1;
+      void pool.end();
+    }
   });
 
   return serverInstance;
@@ -18036,6 +18137,21 @@ const startServer = async () => {
   }
 
   global.__SKUAS_STARTUP_RUNNING__ = true;
+  if (guardedStartup) {
+    if (!canUseMysql()) throw new StartupSafetyError('MySQL configuration is required');
+    try {
+      privateDocuments.validateStorage();
+    } catch {
+      throw new StartupSafetyError('Private document storage or signing configuration is unavailable');
+    }
+    guardedEmployees = await validateStartupSchema(pool, readEmployeesForMirror);
+    console.info('GUARDED STARTUP READY: schema validated. Automatic migrations and maintenance snapshots are suspended.');
+    console.info(resumeGuardedScheduledMarketing
+      ? 'Scheduled WhatsApp will resume after listening'
+      : 'Scheduled WhatsApp is suspended');
+    listenOnce();
+    return;
+  }
   if (canUseMysql()) {
     try {
       await runAutoMigrations(pool);
@@ -18068,7 +18184,13 @@ const startServer = async () => {
   listenOnce();
 };
 
-startServer().catch((error) => {
+startServer().catch(async (error) => {
+  if (guardedStartup) {
+    console.error('GUARDED STARTUP ABORTED:', error instanceof StartupSafetyError ? error.message : 'Database validation or employee read failed');
+    process.exitCode = 1;
+    await pool.end();
+    return;
+  }
   console.error('SERVER STARTUP ERROR:', error && error.stack ? error.stack : error);
   listenOnce();
 });
